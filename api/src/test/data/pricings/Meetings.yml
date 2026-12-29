@@ -1,0 +1,49 @@
+saasName: Calls
+syntaxVersion: "3.0"
+version: "1.0.0"
+createdAt: "2025-05-25"
+currency: USD
+features:
+  meetings:
+    type: DOMAIN
+    valueType: BOOLEAN
+    defaultValue: true
+  cloudStorage:
+    type: DOMAIN
+    valueType: BOOLEAN
+    defaultValue: true
+usageLimits:
+  maxSeatsPerMeeting:
+    type: NON_RENEWABLE
+    valueType: NUMERIC
+    defaultValue: 10
+    unit: seat
+    trackable: false
+    linkedFeatures: [meetings]
+  maxMeetingDuration:
+    type: NON_RENEWABLE
+    valueType: NUMERIC
+    defaultValue: 40
+    unit: minute
+    trackable: false
+    linkedFeatures: [meetings]
+  recordingsCloudStorage:
+    type: NON_RENEWABLE
+    valueType: NUMERIC
+    defaultValue: 2
+    unit: GB
+    trackable: true
+    linkedFeatures: [cloudStorage]
+plans:
+  basic:
+    price: 0
+    unit: user/month
+    features: null
+    usageLimits: null
+  unlimited:
+    price: 20
+    unit: user/month
+    features: null
+    usageLimits:
+      recordingsCloudStorage:
+        value: .inf
