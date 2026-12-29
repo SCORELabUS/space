@@ -28,8 +28,8 @@ export const contractCacheKey = (organizationId: string, userId: string): string
   `contracts.${organizationId}.${userSegment(userId)}`;
 
 /** A cached evaluation or pricing token: `suffix` is `eval`, `eval.<featureId>` or `pricingToken`. */
-export const featuresCacheKey = (organizationId: string, userId: string, suffix: string): string =>
-  `features.${organizationId}.${userSegment(userId)}.${suffix}`;
+export const featuresCacheKey = (organizationId: string, userId: string, suffix: string, server = false): string =>
+  `features.${organizationId}.${userSegment(userId)}.v2.${server ? 'server' : 'client'}.${suffix}`;
 
 /** Every cached evaluation and pricing token of one contract (for `CacheService.del`). */
 export const featuresCachePattern = (organizationId: string, userId: string): string =>

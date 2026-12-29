@@ -1,3 +1,4 @@
+import { mustBeTracked } from './mustBeTracked';
 import { LeanContract, UsageLevel } from '../../types/models/Contract';
 import { LeanPricing } from '../../types/models/Pricing';
 import { addPeriodToDate, escapeVersion, resetEscapeVersion } from '../helpers';
@@ -10,9 +11,7 @@ function generateUsageLevels(pricing: LeanPricing): Record<string, UsageLevel> |
   }
 
   for (const usageLimit of Object.values(pricing.usageLimits)) {
-    const mustBeTracked = usageLimit.period || usageLimit.trackable;
-
-    if (mustBeTracked) {
+    if (mustBeTracked(usageLimit)) {
       if (usageLimit.type === 'RENEWABLE') {
         if (!usageLimit.period) {
           throw new Error(
