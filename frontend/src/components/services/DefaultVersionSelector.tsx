@@ -1,9 +1,20 @@
+import CustomSelect from '../CustomSelect';
 import { useEffect, useId, useState } from 'react';
 import { getNewContractsPricing, getService, setDefaultVersion } from '@/api/services/servicesApi';
 import type { Pricing } from '@/types/Services';
 
-export default function DefaultVersionSelector({ apiKey, organizationId, serviceName, activePricings, canManage }: {
-  apiKey: string; organizationId: string; serviceName: string; activePricings: Pricing[]; canManage: boolean;
+export default function DefaultVersionSelector({
+  apiKey,
+  organizationId,
+  serviceName,
+  activePricings,
+  canManage,
+}: {
+  apiKey: string;
+  organizationId: string;
+  serviceName: string;
+  activePricings: Pricing[];
+  canManage: boolean;
 }) {
   const id = useId();
   const [selected, setSelected] = useState('');
@@ -23,14 +34,20 @@ export default function DefaultVersionSelector({ apiKey, organizationId, service
     Promise.all([
       getService(apiKey, organizationId, serviceName, controller.signal),
       getNewContractsPricing(apiKey, organizationId, serviceName, controller.signal),
-    ]).then(([service, pricing]) => {
-      if (controller.signal.aborted) return;
-      setSaved(service.defaultVersion ?? '');
-      setSelected(service.defaultVersion ?? '');
-      setEffective(pricing.version);
-    }).catch(() => {
-      if (!controller.signal.aborted) setError('Unable to load the version for new contracts. Please retry.');
-    }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    ])
+      .then(([service, pricing]) => {
+        if (controller.signal.aborted) return;
+        setSaved(service.defaultVersion ?? '');
+        setSelected(service.defaultVersion ?? '');
+        setEffective(pricing.version);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted)
+          setError('Unable to load the version for new contracts. Please retry.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
     return () => controller.abort();
   }, [apiKey, organizationId, serviceName, activePricings, retry]);
 
@@ -39,7 +56,12 @@ export default function DefaultVersionSelector({ apiKey, organizationId, service
     setError('');
     setNotice('');
     try {
-      const service = await setDefaultVersion(apiKey, organizationId, serviceName, selected || null);
+      const service = await setDefaultVersion(
+        apiKey,
+        organizationId,
+        serviceName,
+        selected || null
+      );
       setSaved(service.defaultVersion ?? '');
       setSelected(service.defaultVersion ?? '');
       const pricing = await getNewContractsPricing(apiKey, organizationId, serviceName);
@@ -47,25 +69,94 @@ export default function DefaultVersionSelector({ apiKey, organizationId, service
       setNotice('Version for new contracts saved. Existing contracts are unchanged.');
     } catch (error) {
       const message = (error as { response?: { data?: { error?: string } } }).response?.data?.error;
-      setError(message || 'Unable to confirm the version for new contracts. Please reload and try again.');
-    } finally { setSaving(false); }
+      setError(
+        message || 'Unable to confirm the version for new contracts. Please reload and try again.'
+      );
+    } finally {
+      setSaving(false);
+    }
   }
 
-  return <section aria-labelledby={`${id}-title`} className="mb-6 rounded-2xl border border-indigo-100 bg-white p-5 dark:border-gray-800 dark:bg-gray-900">
-    <h2 id={`${id}-title`} className="font-bold text-indigo-700 dark:text-gray-100">Version for new contracts</h2>
-    <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">Choose an active pricing version or automatically use the latest active version. Existing contracts keep their current pricing.</p>
-    {loading ? <p role="status" className="mt-4 text-sm text-gray-500 dark:text-gray-400">Loading version…</p> : <>
-      <label htmlFor={id} className="mt-4 block text-sm font-medium text-gray-700 dark:text-gray-200">Pricing version</label>
-      <div className="mt-2 flex flex-col gap-3 sm:flex-row">
-        <select id={id} value={selected} onChange={event => { setSelected(event.target.value); setNotice(''); }} disabled={!canManage || saving || !!error} aria-describedby={`${id}-effective`} className="cursor-pointer min-h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-gray-800 focus-visible:outline-2 focus-visible:outline-indigo-500 disabled:opacity-60 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100">
-          <option value="">Automatic: latest active version</option>
-          {activePricings.map(pricing => <option key={pricing.version} value={pricing.version}>{pricing.version}</option>)}
-        </select>
-        {canManage && <button type="button" onClick={save} disabled={saving || saved === null || selected === saved || !!error} className="cursor-pointer min-h-11 rounded-lg bg-indigo-600 px-5 font-semibold text-white hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-indigo-500 disabled:opacity-50 dark:hover:bg-indigo-800">{saving ? 'Saving…' : 'Save'}</button>}
+  return (
+    <section aria-labelledby={`${id}-title`} className="panel mb-5 text-(--ink)">
+      <div className="panel-heading">
+        <h2 id={`${id}-title`}>Version for new contracts</h2>
+        {effective && !loading && !error && (
+          <span className="status-tag neutral max-w-full wrap-anywhere">
+            Current version <strong className="font-mono">{effective}</strong>
+          </span>
+        )}
       </div>
-      <p id={`${id}-effective`} className="mt-3 text-sm text-gray-500 dark:text-gray-400">{effective ? `Currently offered to new contracts: ${effective}` : 'Current version unavailable.'}{!canManage && ' An organization manager can change this setting.'}</p>
-    </>}
-    {notice && <p role="status" className="mt-3 text-sm text-emerald-700 dark:text-emerald-300">{notice}</p>}
-    {error && <div role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300"><p>{error}</p><button type="button" onClick={() => setRetry(value => value + 1)} className="cursor-pointer mt-2 min-h-11 rounded-lg border border-red-300 px-3 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-red-800">Reload setting</button></div>}
-  </section>;
+      <div className="space-y-4 p-4 sm:p-5">
+        <p id={`${id}-help`} className="text-sm text-(--sub)">
+          {canManage
+            ? 'Use the latest active version automatically or choose one below. Existing contracts keep their current pricing.'
+            : 'Existing contracts keep their current pricing. An organization manager can change the default for new contracts.'}
+        </p>
+        {loading ? (
+          <p role="status" className="text-(--sub)">
+            Loading version…
+          </p>
+        ) : (
+          !error && (
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="min-w-0 flex-[1_1_14rem]">
+                <label htmlFor={id} className="mb-2 block font-semibold">
+                  Pricing version
+                </label>
+                <CustomSelect
+                  id={id}
+                  value={selected}
+                  disabled={!canManage || saving}
+                  aria-describedby={`${id}-help`}
+                  onValueChange={nextValue => {
+                    setSelected(nextValue);
+                    setNotice('');
+                  }}
+                  className="min-h-11 w-full cursor-pointer rounded-lg border border-(--edge) bg-(--sheet) px-3 text-(--ink)"
+                >
+                  <option value="">Latest active version (automatic)</option>
+                  {activePricings.map(pricing => (
+                    <option key={pricing.version} value={pricing.version}>
+                      {pricing.version}
+                    </option>
+                  ))}
+                </CustomSelect>
+              </div>
+              {canManage && (
+                <button
+                  type="button"
+                  onClick={save}
+                  disabled={saving || saved === null || selected === saved}
+                  className="btn btn-primary min-h-11 cursor-pointer max-sm:w-full"
+                >
+                  {saving ? 'Saving…' : 'Save version'}
+                </button>
+              )}
+            </div>
+          )
+        )}
+        {notice && (
+          <p role="status" className="text-sm text-(--positive)">
+            {notice}
+          </p>
+        )}
+        {error && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 text-sm text-(--red)"
+          >
+            <p className="min-w-0 flex-[1_1_14rem]">{error}</p>
+            <button
+              type="button"
+              onClick={() => setRetry(value => value + 1)}
+              className="btn btn-secondary min-h-11 cursor-pointer"
+            >
+              Reload setting
+            </button>
+          </div>
+        )}
+      </div>
+    </section>
+  );
 }

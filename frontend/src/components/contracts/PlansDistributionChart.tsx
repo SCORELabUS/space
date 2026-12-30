@@ -1,85 +1,120 @@
-// React import not required with the new JSX transform
-import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
+import { FiArrowUpRight } from 'react-icons/fi';
+import type { ContractStats } from '../../lib/contracts';
 
-const COLORS = ['#6366F1', '#EC4899', '#06B6D4', '#F59E0B', '#10B981', '#EF4444', '#8B5CF6', '#F97316'];
-
-export default function PlansDistributionChart({ data }: { data: Record<string, number> }) {
-  const pieData = Object.entries(data).map(([name, value]) => ({ name, value }));
-
-  // custom label renderer: draws a connecting polyline and places label outside the pie
-  const renderLabel = (props: any) => {
-    const { cx, cy, midAngle, outerRadius, index, name } = props;
-    const RAD = Math.PI / 180;
-    const angle = -midAngle * RAD; // Recharts uses degrees, invert for cos/sin
-    const sx = cx + outerRadius * Math.cos(angle); // start on outer edge
-    const sy = cy + outerRadius * Math.sin(angle);
-    const mx = cx + (outerRadius + 16) * Math.cos(angle); // mid point
-    const my = cy + (outerRadius + 16) * Math.sin(angle);
-    const lx = cx + (outerRadius + 36) * Math.cos(angle); // label pos
-    const ly = cy + (outerRadius + 36) * Math.sin(angle);
-
-    const textAnchor = lx > cx ? 'start' : 'end';
-    const total = pieData.reduce((s, p) => s + Number(p.value), 0);
-    const value = Number(pieData[index]?.value || 0);
-    const pct = total > 0 ? (value / total) * 100 : 0;
-    const colorHex = COLORS[index % COLORS.length];
-
-    // Position name slightly above the circle, and percentage below
-    const nameY = ly - 6;
-    const subY = ly + 8;
-
-    return (
-      <g>
-        <polyline points={`${sx},${sy} ${mx},${my} ${lx},${ly}`} stroke="#CBD5E1" strokeWidth={1} fill="none" />
-        <circle cx={lx} cy={ly} r={4} fill={colorHex} />
-        <text x={lx + (textAnchor === 'start' ? 8 : -8)} y={nameY} fill={colorHex} fontSize={14} fontWeight={600} textAnchor={textAnchor} dominantBaseline="central" className='text-2xl'>
-          {name}
-        </text>
-        <text x={lx + (textAnchor === 'start' ? 8 : -8)} y={subY} fill="#000" fontSize={11} textAnchor={textAnchor} dominantBaseline="hanging" className='text-lg'>
-          {pct.toFixed(2)}%
-        </text>
-      </g>
-    );
-  };
-
+const palette = [
+  'var(--plot)',
+  'var(--plan-blue)',
+  'var(--plan-gold)',
+  '#9976bd',
+  '#bd7084',
+  '#699492',
+];
+const sum = (data: Map<string, number>) => [...data.values()].reduce((a, b) => a + b, 0);
+export default function PlansDistributionChart({
+  stats,
+  onService,
+}: {
+  stats: ContractStats;
+  onService: (name: string) => void;
+}) {
+  const plans = [...stats.plans].sort((a, b) => b[1] - a[1]);
+  const services = [...stats.services].sort((a, b) => sum(b[1]) - sum(a[1]));
+  const max = sum(services[0]?.[1] ?? new Map());
+  const total = stats.subscriptions;
+  let cursor = 0;
+  const segments = plans.map(([name, count], i) => {
+    const start = cursor;
+    const share = (count / total) * 100;
+    cursor += share;
+    return { name, count, start, share, color: palette[i % palette.length] };
+  });
   return (
-    <div className="h-[34rem] bg-gradient-to-b from-white/60 to-indigo-50 dark:from-gray-900 dark:to-gray-800 px-4 py-2 rounded-2xl shadow-lg border border-gray-100 dark:border-gray-800">
-      <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-200 mb-3">PLANS DISTRIBUTION</h3>
-      {pieData.length === 0 ? (
-        <div className="w-full h-[30rem] flex items-center justify-center">
-          <div className="text-gray-500 text-lg">No data</div>
-        </div>
-      ) : (
-        <div className="flex items-center justify-center">
-          <div className="w-full h-[30rem]">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={pieData}
-                  dataKey="value"
-                  nameKey="name"
-                  outerRadius={120}
-                  innerRadius={60}
-                  paddingAngle={4}
-                  cornerRadius={8}
-                  label={renderLabel}
-                  labelLine={false}
-                >
-                  {pieData.map((_, idx) => (
-                    <Cell key={idx} fill={COLORS[idx % COLORS.length]} />
-                  ))}
-                </Pie>
-                <Tooltip formatter={(value: any, name: string) => {
-                  const total = pieData.reduce((s, p) => s + Number(p.value), 0);
-                  const v = Number(value || 0);
-                  const pct = total > 0 ? (v / total) * 100 : 0;
-                  return [`${v} (${pct.toFixed(2)}%)`, name];
-                }} />
-              </PieChart>
-            </ResponsiveContainer>
+    <>
+      <section className="panel contract-plot">
+        <h2>Plan distribution</h2>
+        <p>Share of matching service subscriptions</p>
+        <div className="plan-share">
+          <div
+            className="plan-ring"
+            aria-hidden
+            style={{
+              background: segments.length
+                ? `conic-gradient(${segments.map(s => `${s.color} ${s.start}% ${s.start + s.share}%`).join(',')})`
+                : 'var(--rule)',
+            }}
+          >
+            <div>
+              <strong>{total.toLocaleString('en')}</strong>Subscriptions
+            </div>
           </div>
+          <ul>
+            {segments.map(({ name, count, share, color }) => (
+              <li key={name}>
+                <i style={{ background: color }} />
+                {name}
+                <b>{count.toLocaleString('en')}</b>
+                <span>{share.toFixed(1)}%</span>
+              </li>
+            ))}
+          </ul>
         </div>
-      )}
-    </div>
+      </section>
+      <section className="panel contract-plot">
+        <h2>Subscriptions by service</h2>
+        <p>Select a service to see its contracts</p>
+        <div className="plan-services">
+          {services.map(([name, counts]) => (
+            <button key={name} className="cursor-pointer" onClick={() => onService(name)}>
+              <span>
+                {name}
+                <FiArrowUpRight aria-hidden />
+              </span>
+              <span className="service-track">
+                {segments.map(({ name: plan, color }) => {
+                  const n = counts.get(plan) ?? 0;
+                  return n > 0 ? (
+                    <span
+                      key={plan}
+                      style={{ width: (100 * n) / max + '%', background: color }}
+                      title={plan + ' · ' + n}
+                    >
+                      <span className="sr-only">
+                        {plan} {n}{' '}
+                      </span>
+                    </span>
+                  ) : null;
+                })}
+              </span>
+              <b>{sum(counts).toLocaleString('en')}</b>
+            </button>
+          ))}
+        </div>
+        <details className="contract-table">
+          <summary className="cursor-pointer">View counts by plan</summary>
+          <div>
+            <table>
+              <thead>
+                <tr>
+                  <th>Service</th>
+                  {plans.map(([plan]) => (
+                    <th key={plan}>{plan}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {services.map(([name, map]) => (
+                  <tr key={name}>
+                    <th>{name}</th>
+                    {plans.map(([plan]) => (
+                      <td key={plan}>{map.get(plan) ?? 0}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+    </>
   );
 }

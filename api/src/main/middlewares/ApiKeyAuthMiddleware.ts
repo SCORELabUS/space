@@ -9,7 +9,7 @@ export function hasUserRole(roles: string[]) {
     } else {
       return res.status(403).send({ error: `Insufficient permissions. Required: ${roles.join(', ')}` });
     }
-  }
+  };
 }
 
 export async function isOrgOwner(req: any, res: Response, next: NextFunction) {
@@ -74,5 +74,5 @@ export function hasOrgRole(roles: string[]) {
     } else {
       return res.status(403).send({ error: `PERMISSIONS ERROR: Insufficient organization permissions. Required: ${roles.join(', ')}` });
     }
-  }
+  };
 }

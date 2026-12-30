@@ -32,9 +32,11 @@ jobs:
             echo "::error title=Invalid release tag::Tag '$TAG' does not follow the vX.Y.Z format (e.g. v2.5.5). Images are versioned after the tag without the leading 'v'. Delete the release and tag, then publish a new one with a valid tag."
             exit 1
           fi
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
-          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+          {
+            echo "tag=$TAG"
+            echo "version=${TAG#v}"
+            echo "prerelease=$PRERELEASE"
+          } >> "$GITHUB_OUTPUT"
 
   publish:
     name: Publish ${{ matrix.name }}
@@ -60,8 +62,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
         with:
           ref: ${{ needs.validate-tag.outputs.tag }}
+          persist-credentials: false
 
+      # Static builds run on the host. Older tags rebuilt manually can still need QEMU.
       - name: Set up QEMU
+        if: matrix.name == 'api' || github.event_name == 'workflow_dispatch'
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 #v4.4.0
 
       - name: Set up Docker Buildx

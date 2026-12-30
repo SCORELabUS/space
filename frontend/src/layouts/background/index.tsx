@@ -1,34 +1,39 @@
-import { motion } from 'framer-motion';
+import { FiMoon, FiSun } from 'react-icons/fi';
+import Brand from '@/components/Brand';
+import { useSettings } from '@/contexts/settings';
+import './access.css';
 
-interface LightBackgroundProps {
-  children: React.ReactNode;
-}
-
-export default function LightBackground({ children }: LightBackgroundProps) {
+export default function AccessLayout({ children }: { children: React.ReactNode }) {
+  const { darkMode, setDarkMode } = useSettings();
   return (
-    <div className="relative min-h-screen w-full overflow-hidden flex items-center justify-center bg-gradient-to-br from-blue-100 via-indigo-100 to-purple-100 dark:from-gray-900 dark:via-gray-950 dark:to-gray-900">
-      {/* Animated stars for a subtle, light space effect */}
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 1 }}
-        className="absolute inset-0 z-0 pointer-events-none w-full h-full"
+    <div className="access-layout">
+      <button
+        type="button"
+        className="access-theme icon-button cursor-pointer"
+        onClick={() => setDarkMode(!darkMode)}
+        aria-label={darkMode ? 'Use light theme' : 'Use dark theme'}
       >
-        <svg width="100%" height="100%" className="w-full h-full" style={{ position: 'absolute', top: 0, left: 0 }}>
-          {Array.from({ length: 60 }).map((_, i) => (
-            <circle
-              key={i}
-              cx={Math.random() * 1600}
-              cy={Math.random() * 900}
-              r={Math.random() * 1.1 + 0.2}
-              fill="#b3bcf5"
-              className="dark:fill-indigo-900"
-              opacity={Math.random() * 0.3 + 0.1}
-            />
-          ))}
-        </svg>
-      </motion.div>
-      <div className="relative z-10 w-full flex items-center justify-center">{children}</div>
+        {darkMode ? <FiSun /> : <FiMoon />}
+      </button>
+      <div className="access-shell">
+        <div className="access-lockup">
+          <svg className="access-orbit" aria-hidden="true" viewBox="0 0 480 420" fill="none">
+            <g stroke="#427080" strokeWidth=".8">
+              <circle cx="240" cy="210" r="174" />
+              <circle cx="240" cy="210" r="145" strokeDasharray="3 6" />
+              <path d="M240 0v420M0 210h480M20 394 460 26" strokeDasharray="4 6" />
+              <ellipse cx="240" cy="210" rx="268" ry="112" transform="rotate(-40 240 210)" />
+            </g>
+            <g fill="#5be0ca">
+              <circle cx="414" cy="210" r="4" />
+              <circle cx="240" cy="36" r="4" />
+              <circle cx="107" cy="322" r="4" />
+            </g>
+          </svg>
+          <Brand />
+        </div>
+        {children}
+      </div>
     </div>
   );
 }

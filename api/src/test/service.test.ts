@@ -49,7 +49,7 @@ describe('Services API Test Suite', function () {
     
     testApiKey = generateOrganizationApiKey();
     
-    await addApiKeyToOrganization(testOrganization.id!, {key: testApiKey, scope: 'ALL'})
+    await addApiKeyToOrganization(testOrganization.id!, {key: testApiKey, scope: 'ALL'});
 
   });
 
@@ -210,7 +210,7 @@ describe('Services API Test Suite', function () {
 
   describe('PUT /services/{serviceName}', function () {
     // userId -> organization that holds the contract at the end of the test.
-    let contractsToCleanup: Map<string, string> = new Map();
+    const contractsToCleanup: Map<string, string> = new Map();
 
     afterEach(async function () {
       // Reset service name if it was changed
@@ -622,7 +622,7 @@ describe('Services API Test Suite', function () {
         .set('x-api-key', testApiKey);
       expect(responseDelete.status).toEqual(204);
 
-      testService.id = undefined
+      testService.id = undefined;
     });
   });
 

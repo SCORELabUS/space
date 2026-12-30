@@ -259,7 +259,7 @@ async function archivePricingFromService(
   pricingVersion: string,
   app?: any
 ) {
-  let appCopy = await useApp(app);
+  const appCopy = await useApp(app);
 
   const apiKey = await getTestAdminApiKey();
   const response = await request(appCopy)

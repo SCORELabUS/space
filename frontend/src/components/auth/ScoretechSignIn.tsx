@@ -8,7 +8,13 @@ const messages: Record<string, string> = {
   unavailable: 'SCORETech Identity is temporarily unavailable. Please try again.',
 };
 
-export default function ScoretechSignIn({ allowLegacy }: { allowLegacy: boolean }) {
+export default function ScoretechSignIn({
+  allowLegacy,
+  target,
+}: {
+  allowLegacy: boolean;
+  target: string;
+}) {
   const [error, setError] = useState(() => {
     const code = new URLSearchParams(window.location.search).get('identityError');
     if (code === 'conflict') {
@@ -24,8 +30,10 @@ export default function ScoretechSignIn({ allowLegacy }: { allowLegacy: boolean 
     setError('');
     setPending(true);
     try {
+      sessionStorage.setItem('space:return', target);
       await startIdentitySignIn();
     } catch {
+      sessionStorage.removeItem('space:return');
       setError('Could not start sign-in. Please try again.');
       setPending(false);
     }
@@ -33,7 +41,9 @@ export default function ScoretechSignIn({ allowLegacy }: { allowLegacy: boolean 
 
   return (
     <div className="flex w-full flex-col gap-4">
-      <div role="alert"><FormError message={error} /></div>
+      <div role="alert">
+        <FormError message={error} />
+      </div>
       <button
         type="button"
         onClick={start}

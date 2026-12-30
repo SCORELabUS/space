@@ -78,4 +78,4 @@ function withoutServices(contract: LeanContract, serviceNames: string[]): LeanCo
   };
 }
 
-export {generateUsageLevels, escapeContractedServiceVersions, resetEscapeContractedServiceVersions, withoutServices}
+export {generateUsageLevels, escapeContractedServiceVersions, resetEscapeContractedServiceVersions, withoutServices};

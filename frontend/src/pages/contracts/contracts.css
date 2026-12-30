@@ -1,0 +1,432 @@
+.view-modes {
+  display: flex;
+  padding: 3px;
+  border: 1px solid var(--edge);
+  background: var(--sheet);
+  border-radius: 10px;
+}
+.view-modes button {
+  color: var(--sub);
+  min-height: 36px;
+}
+.view-modes button[aria-pressed='true'] {
+  background: var(--hover);
+  color: var(--brand);
+}
+.view-modes button:hover {
+  background: var(--soft);
+}
+#contract-options input {
+  display: block;
+  margin-top: 5px;
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid var(--edge);
+  padding: 0 11px;
+}
+.contract-row {
+  display: grid;
+  align-items: center;
+  gap: 14px;
+  grid-template-columns:
+    minmax(0, 1.55fr) minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 0.75fr)
+    84px 16px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+}
+.contract-row:hover {
+  background: var(--hover);
+}
+.contract-row strong {
+  font-weight: 625;
+}
+.contract-row small,
+.contract-head {
+  color: var(--sub);
+  font-size: 12.5px;
+}
+.contract-head {
+  font-weight: 590;
+  padding-block: 11px;
+  background: var(--soft);
+}
+.contract-row .status-tag {
+  justify-self: start;
+}
+.panel:has(.contract-row) .pagination {
+  border-top: 0;
+}
+.filter-strip:last-child {
+  border: 0;
+}
+.distribution-bar {
+  transform-origin: left;
+  animation: fill-bars 0.32s ease-out;
+}
+@keyframes fill-bars {
+  from {
+    transform: scaleX(0);
+  }
+}
+@media (max-width: 1023px) {
+  .contract-row {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 0.7fr) 78px 16px;
+  }
+  .contract-head span:nth-child(4) {
+    display: none;
+  }
+}
+@media (max-width: 767px) {
+  .contract-head {
+    display: none;
+  }
+  .pagination > div {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .pagination .space-select {
+    padding-inline: 6px;
+  }
+  .contract-row {
+    padding: 15px;
+    gap: 4px 8px;
+    grid-template-columns: minmax(0, 1fr) auto 14px;
+  }
+  .contract-services {
+    grid-column: 1/-1;
+    grid-row: 2;
+    padding-left: 48px;
+    font-size: 13px;
+  }
+  .contract-row .status-tag {
+    font-size: 12px;
+  }
+  .view-modes button {
+    min-height: 42px;
+  }
+}
+.contract-kpis,
+.contract-plots {
+  display: grid;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.contract-kpis {
+  grid-template-columns: repeat(4, 1fr);
+  margin-bottom: 18px;
+}
+.contract-kpis > div {
+  padding: 18px 22px;
+  border-left: 1px solid var(--rule);
+}
+.contract-kpis > div:first-child {
+  border: 0;
+}
+.contract-kpis span,
+.billing-key,
+.billing-key span,
+.plan-services button > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.contract-kpis span,
+.contract-kpis small,
+.contract-plot > p,
+.billing-key,
+.plan-share li span,
+.addon-row small {
+  color: var(--sub);
+  font-size: 13px;
+}
+.contract-kpis svg {
+  color: var(--brand);
+  font-size: 16px;
+}
+.contract-kpis strong,
+.plan-ring strong {
+  display: block;
+  font-size: 28px;
+  font-weight: 650;
+  letter-spacing: -0.04em;
+  color: var(--ink);
+}
+.contract-plots {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  --plan-blue: #5377ab;
+  --plan-gold: #d49743;
+  align-items: start;
+}
+.dark .contract-plots {
+  --plan-blue: #88aee2;
+  --plan-gold: #edb35c;
+}
+.contract-plot {
+  padding: 20px 22px;
+  min-width: 0;
+  container-type: inline-size;
+}
+.contract-plot > p {
+  margin: 3px 0 18px;
+}
+.plan-share {
+  display: flex;
+  align-items: center;
+  gap: 7%;
+  min-height: 224px;
+}
+.plan-ring {
+  width: 43%;
+  max-width: 204px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.plan-ring div {
+  border-radius: 50%;
+  width: 75%;
+  height: 75%;
+  background: var(--sheet);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: var(--sub);
+}
+.plan-share ul {
+  flex: 1;
+  min-width: 0;
+}
+.plan-share li {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 10px 1fr auto 50px;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 550;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.plan-share li span {
+  text-align: right;
+}
+.plan-share li:last-child {
+  border: 0;
+}
+.contract-plot i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.plan-services button,
+.addon-row {
+  display: grid;
+  gap: 12px;
+  align-items: center;
+  grid-template-columns: minmax(80px, 27%) 1fr auto;
+  width: 100%;
+  font-size: 13px;
+  padding: 6px 0;
+  text-align: left;
+}
+.plan-services button:hover {
+  color: var(--brand);
+  background: var(--hover);
+}
+.plan-services svg {
+  color: var(--sub);
+  flex-shrink: 0;
+}
+.service-track {
+  height: 12px;
+  background: var(--rule);
+  border-radius: 4px;
+  display: flex;
+  overflow: hidden;
+}
+.plan-services b,
+.addon-row b {
+  text-align: right;
+  min-width: 3ch;
+}
+.contract-table {
+  margin-top: 14px;
+  font-size: 13px;
+}
+.contract-table summary {
+  color: var(--brand);
+  font-weight: 600;
+}
+.contract-table > div {
+  overflow: auto;
+  max-height: 260px;
+}
+.contract-table table {
+  width: 100%;
+  white-space: nowrap;
+  text-align: right;
+}
+.contract-table th,
+.contract-table td {
+  padding: 8px;
+  border-bottom: 1px solid var(--rule);
+}
+.contract-table th:first-child {
+  text-align: left;
+}
+.billing-key {
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-bottom: 8px;
+}
+.billing-key b {
+  color: var(--ink);
+}
+.addon-plans h3 {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+  margin: 18px 0 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rule);
+}
+.addon-plans h3 span {
+  font-weight: 500;
+  color: var(--sub);
+}
+.addon-row {
+  grid-template-columns: minmax(68px, 24%) 1fr auto 50px;
+  padding: 9px 0;
+}
+.addon-row small {
+  text-align: right;
+}
+@container (max-width:390px) {
+  .plan-share {
+    flex-direction: column;
+  }
+  .plan-share ul {
+    width: 100%;
+  }
+  .plan-ring {
+    width: 160px;
+  }
+}
+@media (max-width: 1100px) {
+  .contract-kpis {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .contract-kpis > div {
+    padding: 14px;
+  }
+  .contract-kpis > div:nth-child(n + 3) {
+    border-top: 1px solid var(--rule);
+  }
+}
+@media (max-width: 960px) {
+  .contract-plots {
+    grid-template-columns: 1fr;
+  }
+  .contract-plot {
+    padding: 16px;
+  }
+}
+.contract-detail {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.contract-detail .panel-heading {
+  border-bottom: 1px solid var(--rule);
+}
+.contract-plan {
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--soft);
+  padding: 4px 9px;
+  font-weight: 650;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+.usage-grid {
+  display: grid;
+  gap: 10px;
+  margin-top: 15px;
+}
+.usage-metric,
+.period-progress {
+  --gauge: var(--plot);
+  --gauge-label: var(--brand);
+  font-size: 13px;
+  color: var(--sub);
+}
+.usage-metric {
+  background: var(--soft);
+  border-radius: 10px;
+  padding: 15px 17px;
+  border: 1px solid var(--rule);
+}
+.usage-metric[data-tone='near'] {
+  --gauge: #d49337;
+  --gauge-label: var(--down);
+}
+.usage-metric[data-tone='exhausted'] {
+  --gauge: var(--red);
+  --gauge-label: var(--red);
+}
+.usage-metric > div:not(.usage-track),
+.period-progress > div:first-child {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  justify-content: space-between;
+}
+.usage-metric h4 {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--ink);
+}
+.usage-metric strong,
+.usage-metric div:last-child b,
+.usage-metric[data-tone='exhausted'] div:nth-child(2) span {
+  color: var(--gauge-label);
+  font-weight: 650;
+}
+.usage-metric p b,
+.period-progress strong {
+  color: var(--ink);
+  font-weight: 650;
+  font-size: 22px;
+  letter-spacing: -0.03em;
+}
+.usage-metric p {
+  font-size: 15px;
+  margin-top: 8px;
+}
+.usage-track {
+  height: 10px;
+  margin: 10px 0;
+  background: var(--edge);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.usage-track > div {
+  height: 100%;
+  background: var(--gauge);
+  border-radius: inherit;
+}
+.usage-metric div:last-child {
+  font-size: 12px;
+}
+.period-progress {
+  margin: 14px 0 20px;
+}
+.period-progress .usage-track {
+  height: 7px;
+}

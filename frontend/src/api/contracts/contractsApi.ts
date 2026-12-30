@@ -10,8 +10,9 @@ const DEFAULT_TIMEOUT = 8000;
 export async function getContracts(
   apiKey: string,
   organizationId: string,
-  params: Record<string, any> = {},
-  body: any = undefined
+  params: Record<string, unknown> = {},
+  body: unknown = undefined,
+  signal?: AbortSignal
 ): Promise<{ data: Subscription[]; total?: number }> {
   try {
     const response = await axios.request({
@@ -23,6 +24,7 @@ export async function getContracts(
       },
       params,
       data: body,
+      signal,
       timeout: DEFAULT_TIMEOUT,
     });
 
@@ -30,7 +32,7 @@ export async function getContracts(
     const total = totalHeader ? Number(totalHeader) : undefined;
     return { data: response.data as Subscription[], total };
   } catch (error) {
-    console.error('Failed to fetch contracts', error);
+    if (signal?.aborted) throw error;
     throw new Error('Failed to fetch contracts');
   }
 }
@@ -41,11 +43,13 @@ export async function getContracts(
 export async function getContractDetail(
   apiKey: string,
   organizationId: string,
-  userId: string
+  userId: string,
+  includeUsageLimits = false
 ): Promise<Subscription> {
   try {
     const response = await axios.request({
-      url: `/organizations/${organizationId}/contracts/${userId}`,
+      url: `/organizations/${organizationId}/contracts/${encodeURIComponent(userId)}`,
+      params: includeUsageLimits ? { includeUsageLimits } : undefined,
       method: 'GET',
       headers: {
         'Content-Type': 'application/json',
@@ -59,4 +63,24 @@ export async function getContractDetail(
     console.error('Failed to fetch contract details', error);
     throw new Error('Failed to fetch contract details');
   }
+}
+export async function createContract(
+  apiKey: string,
+  organizationId: string,
+  contact: { userId: string; username: string },
+  service: string,
+  version: string,
+  plan: string
+) {
+  await axios.post(
+    '/organizations/' + encodeURIComponent(organizationId) + '/contracts',
+    {
+      organizationId,
+      userContact: contact,
+      contractedServices: { [service]: version },
+      subscriptionPlans: { [service]: plan },
+      subscriptionAddOns: {},
+    },
+    { headers: { 'x-api-key': apiKey }, timeout: DEFAULT_TIMEOUT }
+  );
 }

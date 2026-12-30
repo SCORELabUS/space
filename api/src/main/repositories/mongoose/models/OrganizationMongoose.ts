@@ -7,6 +7,8 @@ import OrganizationUser from './schemas/OrganizationUser';
 const organizationSchema = new Schema(
   {
     name: { type: String, required: true },
+    logo: { type: String, maxlength: 90000 },
+    icon: { type: Number, min: 0, max: 71, validate: (value: number | null) => value == null || Number.isInteger(value) },
     owner: { 
       type: String,
       ref: 'User',

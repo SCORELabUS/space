@@ -23,5 +23,15 @@ export function validateContractQueryFilters(contractQueryFilters: ContractQuery
     errors.push("Invalid order value. Please use 'asc' or 'desc'");
   }
 
+  for (const key of ['search', 'service', 'version', 'plan', 'addOn'] as const) {
+    const value = contractQueryFilters[key];
+    if (value !== undefined && (typeof value !== 'string' || value.length > 256 || value.includes('\0'))) {
+      errors.push(`${key} must be a single string of up to 256 characters`);
+    }
+  }
+  if (contractQueryFilters.status !== undefined && !['active', 'inactive'].includes(contractQueryFilters.status)) {
+    errors.push("Invalid status. Please use 'active' or 'inactive'");
+  }
+
   return errors;
 }

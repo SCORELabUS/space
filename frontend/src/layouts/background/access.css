@@ -1,0 +1,136 @@
+.access-layout {
+  position: relative;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 72px clamp(20px, 5vw, 80px);
+  background: #0b2236;
+  color: var(--ink);
+}
+.access-theme {
+  position: absolute;
+  top: 20px;
+  right: 24px;
+  color: #cfdee9;
+  --focus: #75e9d9;
+}
+.access-theme:hover {
+  background: #183c50;
+  color: white;
+}
+.access-shell {
+  width: min(100%, 1010px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(360px, 42%);
+  align-items: center;
+  gap: clamp(36px, 7vw, 100px);
+}
+.access-lockup {
+  position: relative;
+  display: grid;
+  place-items: center;
+  font-size: clamp(32px, 3.8vw, 49px);
+}
+.access-orbit {
+  width: 100%;
+}
+.access-lockup .space-brand {
+  position: absolute;
+  flex-direction: column;
+  gap: 12px;
+  width: 42%;
+  font-size: inherit;
+  letter-spacing: 0.09em;
+  line-height: 1;
+}
+.access-lockup .space-brand svg {
+  width: 72%;
+}
+.access-card {
+  padding: clamp(24px, 3.25vw, 40px);
+  border-radius: 17px;
+  box-shadow: 0 14px 45px #020b1426;
+}
+.dark .access-card {
+  background: #112937;
+  border-color: #355062;
+}
+.access-card :is(input, button, a) {
+  min-height: 46px;
+}
+.access-card label {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  font-weight: 570;
+}
+.access-card input {
+  min-width: 0;
+  width: 100%;
+  padding: 0 12px;
+  border: 1px solid var(--other);
+  border-radius: 8px;
+  color: var(--ink);
+  font-weight: 450;
+}
+.access-card input::placeholder {
+  color: var(--quiet);
+}
+.access-card form {
+  display: grid;
+  gap: 18px;
+}
+.access-card form section[aria-label='SPHERE sign-in'] {
+  border: none;
+  padding: 0;
+  background: none;
+}
+.access-card form section button {
+  border-color: var(--edge);
+  color: var(--ink);
+  background: var(--sheet);
+}
+.access-card form section button:hover {
+  background: var(--hover);
+}
+.access-card [role='alert']:empty {
+  display: none;
+}
+.access-card .access-footer {
+  border-top: 1px solid var(--edge);
+  padding-top: 10px;
+  color: var(--sub);
+  text-align: center;
+}
+@media (max-width: 760px) {
+  .access-layout {
+    padding: 76px 16px 38px;
+  }
+  .access-shell {
+    width: min(100%, 430px);
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+  .access-orbit {
+    display: none;
+  }
+  .access-lockup .space-brand {
+    position: static;
+    flex-direction: row;
+    width: auto;
+    font-size: 24px;
+  }
+  .access-lockup .space-brand svg {
+    width: 50px;
+  }
+  .access-theme {
+    top: 12px;
+    right: 12px;
+  }
+  .access-card input {
+    font-size: 16px;
+  }
+  .access-shell > main {
+    margin-inline: 0;
+  }
+}

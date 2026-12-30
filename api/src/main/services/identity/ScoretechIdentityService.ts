@@ -10,7 +10,9 @@ import type UserRepository from '../../repositories/mongoose/UserRepository';
 const random = () => randomBytes(32).toString('hex');
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const namespace = 'sso:scoretech:';
-const SESSION_TTL = 12 * 60 * 60;
+// The provider remains authoritative on every refresh. Keep an opaque handle
+// through long idle periods even when the issuer omits refresh_expires_in.
+const SESSION_TTL = 90 * 86400;
 const FLOW_TTL = 10 * 60;
 
 interface Flow {
@@ -127,7 +129,7 @@ export class ScoretechIdentityService {
       const error = (response.status === 400 ? await response.json().catch(() => null) : null) as { error?: string } | null;
       throw new IdentityError(error?.error === 'invalid_grant' ? 'invalid' : 'unavailable');
     }
-    const tokens = await response.json() as { id_token?: unknown; refresh_token?: unknown };
+    const tokens = await response.json() as { id_token?: unknown; refresh_token?: unknown; refresh_expires_in?: unknown };
     if (typeof tokens.id_token !== 'string' || typeof tokens.refresh_token !== 'string' || !tokens.refresh_token) {
       throw new IdentityError('unavailable');
     }
@@ -158,6 +160,8 @@ export class ScoretechIdentityService {
       email: verifiedEmail,
       identityAlias: verifiedEmail ? scoretechAlias(verifiedEmail) : undefined,
       displayName: displayName?.trim().slice(0, 100),
+      lifetime: typeof tokens.refresh_expires_in === 'number' && tokens.refresh_expires_in > 0
+        ? Math.max(1, Math.floor(tokens.refresh_expires_in)) : SESSION_TTL,
       refreshToken: tokens.refresh_token,
       verifiedUntil: Math.min(payload.exp! * 1000, Date.now() + 60_000),
     };
@@ -252,11 +256,11 @@ export class ScoretechIdentityService {
     const session: Session = {
       subject: verified.subject, refreshToken: verified.refreshToken, verifiedUntil: verified.verifiedUntil,
       displayName: verified.displayName, identityAlias: verified.identityAlias,
-      issuer, userId: account.id, expiresAt: Date.now() + SESSION_TTL * 1000,
+      issuer, userId: account.id, expiresAt: Date.now() + verified.lifetime * 1000,
     };
-    await this.cache.set(this.sessionKey(id), session, SESSION_TTL);
+    await this.cache.set(this.sessionKey(id), session, verified.lifetime);
     await this.syncUsername(session, verified);
-    return { id, maxAge: SESSION_TTL * 1000 };
+    return { id, maxAge: verified.lifetime * 1000 };
   }
 
   async legacyLogin(username: string, password: string) {
@@ -290,11 +294,11 @@ export class ScoretechIdentityService {
 
   private sessionKey(id: string) { return namespace + 'session:' + digest(id); }
 
-  async authenticate(id: string) {
-    return await this.identityAccount(id) ?? (await this.legacyAccount(id))?.user ?? null;
+  async authenticate(id: string, extend?: (maxAge: number) => void) {
+    return await this.identityAccount(id, extend) ?? (await this.legacyAccount(id))?.user ?? null;
   }
 
-  private async identityAccount(id: string) {
+  private async identityAccount(id: string, extend?: (maxAge: number) => void) {
     const key = this.sessionKey(id);
     let session: Session | null = await this.cache.get(key);
     if (!session || session.issuer !== identityConfig().issuer || session.expiresAt <= Date.now()) return null;
@@ -306,6 +310,7 @@ export class ScoretechIdentityService {
       }
       session = await refresh;
       if (!session) return null;
+      extend?.(Math.max(1, session.expiresAt - Date.now()));
     }
     const account = await this.users.findByScoretechIdentity(session.issuer, session.subject);
     if (account?.id !== session.userId) return null;
@@ -320,8 +325,12 @@ export class ScoretechIdentityService {
     const lock = key + ':refresh';
     const owner = random();
     if (!await this.cache.setIfAbsent(lock, owner, 30)) {
-      const current: Session | null = await this.cache.get(key);
-      if (!current || current.verifiedUntil > Date.now()) return current;
+      // A different API instance may be rotating the same token.
+      for (let attempt = 0; attempt < 40; attempt++) {
+        const current: Session | null = await this.cache.get(key);
+        if (!current || current.verifiedUntil > Date.now()) return current;
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
       throw new IdentityError('unavailable');
     }
     try {
@@ -333,6 +342,7 @@ export class ScoretechIdentityService {
       }, { subject: previous.subject });
       const session = {
         ...previous,
+        expiresAt: Date.now() + verified.lifetime * 1000,
         refreshToken: verified.refreshToken,
         verifiedUntil: verified.verifiedUntil,
         displayName: verified.displayName,

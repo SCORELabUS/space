@@ -25,10 +25,14 @@ services:
         - space-network
       healthcheck:
         test:
-          - CMD-SHELL
+          - CMD
+          - mongosh
+          - --quiet
+          - --eval
           - >-
-            mongosh --username "$$MONGO_INITDB_ROOT_USERNAME" --password "$$MONGO_INITDB_ROOT_PASSWORD"
-            --authenticationDatabase admin --eval "db.adminCommand('ping')"
+            const admin = db.getSiblingDB('admin');
+            const auth = admin.auth(process.env.MONGO_INITDB_ROOT_USERNAME, process.env.MONGO_INITDB_ROOT_PASSWORD);
+            if (!auth.ok || !admin.runCommand({ping: 1}).ok) quit(1);
         interval: 5s
         timeout: 5s
         retries: 3
@@ -51,7 +55,8 @@ services:
     container_name: space-server
     build:
         context: ../../api/
-        dockerfile: ./docker/production/Dockerfile
+        dockerfile: ./docker/release/Dockerfile
+        target: compose
         args: *proxy-build-args
     env_file:
       - ./.env
@@ -89,7 +94,8 @@ services:
     container_name: space-client
     build:
       context: ../../frontend/
-      dockerfile: ./docker/production/Dockerfile
+      dockerfile: ./docker/release/Dockerfile
+      target: compose
       args:
         <<: *proxy-build-args
         VITE_ENVIRONMENT: ${ENVIRONMENT:-production}
@@ -103,13 +109,7 @@ services:
     networks:
       - space-network
     healthcheck:
-      test:
-        [
-          "CMD",
-          "node",
-          "-e",
-          "fetch('http://localhost:5050').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-        ]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5050/"]
       interval: 10s
       timeout: 5s
       retries: 5

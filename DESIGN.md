@@ -1,27 +1,31 @@
-# SPACE interface design
+# SPACE console
 
 ## Visual language
-Preserve the existing operational dashboard style: indigo accents, white and gray surfaces, clear sans-serif typography and restrained motion. Do not import SPHERE's orange palette or replace the application's typography.
 
-## Palette and hierarchy
-- Primary actions: `bg-indigo-600 text-white`, hover `bg-indigo-700`, dark hover `bg-indigo-800`.
-- Headings: `text-indigo-700 dark:text-gray-100`; modal titles `text-xl font-bold`.
-- Body: `text-gray-600 dark:text-gray-300`; secondary details `text-sm`.
-- Surfaces: `bg-white dark:bg-gray-900`; borders `border-indigo-100 dark:border-gray-800`.
-- Secondary actions: `bg-gray-200 dark:bg-gray-800 text-gray-700 dark:text-gray-200`.
-- Warnings: amber surface and text with explicit dark variants; errors use red equivalents and a readable message, never color alone.
+Use the current [design proposal](docs/redesign/Propuesta.html) and [navigation prototype](docs/redesign/SPACE.html) as visual references. The application uses English throughout. The live application owns the actual routes, controls, roles and data.
 
-## Components
-Use `AddServiceModal`, `FileOrUrlInput`, `FormError`, `CustomAlert`, and the service detail page as references. Reuse API functions under `frontend/src/api`. Shared additions belong in `components`; service-specific additions may use `components/services`.
+The mark combines a switch with a tilted orbit. Use `Brand` in the rail and access screens and keep the same silhouette in the SVG favicon. Allow space around the mark and preserve its proportions. Use orbit lines sparingly on access screens.
 
-Modals use a dimmed overlay (`bg-black/30 dark:bg-black/60`), `rounded-2xl`, `shadow-2xl`, a subtle border and `p-6 sm:p-8`. Constrain height and allow internal scrolling on small screens. Existing motion uses a short opacity/scale transition; respect reduced motion. Keep primary and secondary actions together and clearly named.
+## Color and typography
 
-Forms have persistent labels, full-width inputs, readable helper text and errors linked to fields. Use indigo focus rings, gray/white input backgrounds and matching dark variants. Reserve vertical space for informative state rather than changing button labels without context. Disable repeated submissions while pending. All clickable controls require `cursor-pointer`.
+[main.css](frontend/src/main.css) defines the shared palette for both themes. The rail stays navy (`#0b2236`). Use `--bg` for the workspace, `--sheet` for surfaces, `--rule` for separators and `--edge` for borders. Use `--ink` and `--sub` for text. The primary action uses `--brand` (teal in light mode and mint in dark mode). Use `--plot` for current values, and a dashed line and a label for comparisons. Every status needs words. Reserve amber for attention, and red for failures and destructive actions.
 
-Cards use a light border, rounded corners and consistent gaps (`gap-3`, `gap-4`, `space-y-4`). Present status with a text badge and timestamp. Tables must remain readable through horizontal scrolling or stacked details on narrow screens. Empty and unavailable states explain what happened and the next available action.
+DM Sans and JetBrains Mono ship locally with their licenses. Use DM Sans for headings, navigation, tables and forms. Reserve mono for identifiers, versions and code. Keep tabular numbers in tables. Use a single h1, section headings and short descriptions.
 
-## Accessibility and responsive behavior
-Use semantic buttons, links, labels and dialog headings. Show keyboard focus; dialogs support Escape, focus containment and restoring focus to their trigger. Announce asynchronous results using an appropriate live region. Avoid hover-only information. Use single-column forms on mobile and only introduce columns where space permits. Touch controls should be at least 44px high.
+## Structure and behavior
 
-## Synchronization UI
-Source selection distinguishes file, YAML URL and SPHERE. Explain public-only access next to the permanent-link input. Show the resolved pricing before submission. Always display the fallback warning for All policies. Show applied target, retained versions, last check, last success, progress and actionable errors; do not claim success while migration is incomplete.
+- Use the shared authenticated layout and [navigation registry](frontend/src/lib/navigation.ts). Workspace and Organization operate on the selected organization. Administration is for platform administrators. Profile settings and the theme remain available from the shell.
+- Keep primary actions visible in the page heading. The compact sidebar keeps the same targets. The mobile navigation uses a modal drawer. Cmd/Ctrl + K opens search. Preserve list filters and paging in the URL, including the return path from a detail.
+- Use `.panel`, `.panel-heading`, `.filter-strip`, `.btn-primary`, `.btn-secondary`, `.icon-button`, `.status-tag` and `.text-link`. Use `.btn` with button variants. Include `cursor-pointer` for actions. Empty, loading, permission and error states must be distinct. Include a recovery action when available.
+- Use semantic buttons and links. Provide persistent labels and accessible names, visible focus and readable error messages. Native dialogs contain focus, close with Escape and return focus to their trigger. Keep destructive confirmation separate and disable duplicate submissions. Let long dialogs scroll internally.
+- At narrow widths stack details or use a scrollable region. Keep controls within the viewport and aim for touch targets of at least 44 px. Make every drag operation available from the version menu.
+- Keep transitions short. The desktop rail and workspace move together. Page content enters with a subtle fade and translation. Respect reduced motion in CSS and MotionConfig.
+- Tables and charts must retain a textual equivalent. Use a dash for missing metrics. Never turn missing coverage into zero activity. Explain the period and timezone. See [organization activity](README.md#organization-activity) for the calculation.
+
+## Pricing and contracts
+
+Keep file, YAML URL and SPHERE flows distinct. In SPHERE, validate access and show the resolved pricing before linking. Present contract scope separately from version selection. Show the fallback warning for all-contract policies. Show the applied target, retained versions, last check, last success and actionable failures. A running migration stays visibly in progress.
+
+For manual services keep Add version in the page heading and keep the default version for new contracts separate from availability changes. Confirm effects on existing contracts before archiving. A disabled manual service can be reactivated with a matching pricing through Add service.
+
+Use the contracts list for lookup. Analysis applies the same filters to all matching pages. Only display consumption percentages when the API supplies a positive limit. Keep the contract identifier, billing, subscription, usage, add-on and history details accessible from the same record.

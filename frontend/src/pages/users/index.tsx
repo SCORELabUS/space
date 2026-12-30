@@ -1,134 +1,118 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
+import { FiUserPlus } from 'react-icons/fi';
 import useAuth from '@/hooks/useAuth';
-import { useCustomAlert } from '@/hooks/useCustomAlert';
 import UsersFilters from '@/components/users/UsersFilters';
 import UsersList from '@/components/users/UsersList';
 import AddUserModal from '@/components/users/AddUserModal';
 import { getUsers } from '@/api/users/usersApi';
-
 import type { User } from '@/types/User';
 
 export default function UsersPage() {
-  const { user, isAuthenticated, config } = useAuth();
-  const localAccounts = config.provider === 'local';
+  const { user, config } = useAuth();
+  const local = config.provider === 'local';
   const [users, setUsers] = useState<User[]>([]);
-  const [totalUsers, setTotalUsers] = useState(0);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [filters, setFilters] = useState<{
-    search: string;
-    pageSize: number;
-  }>({
-    search: '',
-    pageSize: 10,
-  });
+  const [filters, setFilters] = useState({ search: '', pageSize: 10 });
   const [page, setPage] = useState(1);
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const {showAlert, alertElement} = useCustomAlert();
-  const [refreshKey, setRefreshKey] = useState(0);
-  const [addUserOpen, setAddUserOpen] = useState(false);
-  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Refresca usuarios desde el server
-  const refreshUsers = () => {
-    setRefreshKey(k => k + 1);
-  };
+  const [refresh, setRefresh] = useState(0);
+  const [adding, setAdding] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [message, setMessage] = useState('');
+  const refreshUsers = () => setRefresh(n => n + 1);
 
   useEffect(() => {
-    if (searchDebounceRef.current) {
-      clearTimeout(searchDebounceRef.current);
-    }
-
-    searchDebounceRef.current = setTimeout(() => {
-      setDebouncedSearch(filters.search.trim());
-    }, 1000);
-
-    return () => {
-      if (searchDebounceRef.current) {
-        clearTimeout(searchDebounceRef.current);
-      }
-    };
-  }, [filters.search]);
-
-  useEffect(() => {
-    if (!isAuthenticated) return;
-
-    const normalizedSearch = filters.search.trim();
-    if (normalizedSearch !== debouncedSearch) {
-      return;
-    }
-    
+    let active = true;
     setLoading(true);
-    const offset = (page - 1) * filters.pageSize;
-    let cancelled = false;
-
-    getUsers(user.apiKey, offset, filters.pageSize, debouncedSearch)
-      .then((response) => {
-        if (cancelled) return;
-        const data = Array.isArray(response.data) ? response.data : [];
-        setUsers(data);
-        setTotalUsers(response.pagination?.total ?? 0);
-      })
-      .catch((e) => {
-        if (cancelled) return;
-        showAlert(e.message ?? 'Failed to fetch users', 'danger');
-        setUsers([]);
-        setTotalUsers(0);
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoading(false);
+    setFailed(false);
+    const timeout = setTimeout(
+      async () => {
+        try {
+          const response = await getUsers(
+            user.apiKey,
+            (page - 1) * filters.pageSize,
+            filters.pageSize,
+            filters.search.trim()
+          );
+          if (!active) return;
+          const rows = response.data ?? [];
+          const count = response.pagination?.total ?? rows.length;
+          setTotal(count);
+          setUsers(rows);
+          setPage(Math.min(page, Math.ceil(count / filters.pageSize) || 1));
+        } catch {
+          if (active) setFailed(true);
+        } finally {
+          if (active) setLoading(false);
         }
-      });
-
+      },
+      filters.search ? 250 : 0
+    );
     return () => {
-      cancelled = true;
+      active = false;
+      clearTimeout(timeout);
     };
-  }, [isAuthenticated, user?.apiKey, filters.search, filters.pageSize, page, refreshKey, debouncedSearch, showAlert]);
-
-  const totalPages = Math.ceil(totalUsers / filters.pageSize) || 1;
+  }, [user.apiKey, filters, page, refresh]);
 
   return (
-    <div className="max-w-3xl mx-auto py-10 px-2 md:px-0">
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-3xl font-bold text-indigo-800 dark:text-gray-100">Users</h1>
-        {localAccounts && <button
-          className="cursor-pointer flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 text-white font-semibold shadow hover:bg-indigo-700 dark:hover:bg-indigo-800 transition-all focus:outline-none focus:ring-2 focus:ring-indigo-300 dark:focus:ring-indigo-900"
-          onClick={() => setAddUserOpen(true)}
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            className="h-5 w-5"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-          </svg>
-          Add user
-        </button>}
+    <>
+      <div className="page-heading">
+        <div>
+          <h1>Users</h1>
+          <p>
+            {local
+              ? 'Local accounts and platform roles'
+              : 'SCORETech Identity accounts and platform roles'}
+          </p>
+        </div>
+        {local && (
+          <button className="btn btn-primary cursor-pointer" onClick={() => setAdding(true)}>
+            <FiUserPlus />
+            Add user
+          </button>
+        )}
       </div>
-      {alertElement}
-      <UsersFilters
-        filters={filters}
-        setFilters={setFilters}
-        setPage={setPage}
-      />
-      <UsersList
-        users={users}
-        loading={loading}
-        page={page}
-        setPage={setPage}
-        totalPages={totalPages}
-        onUserChanged={refreshUsers}
-      />
-      {localAccounts && <AddUserModal
-        open={addUserOpen}
-        onClose={() => setAddUserOpen(false)}
-        onUserCreated={() => {
-          showAlert('User created successfully', 'info');
-          refreshUsers();
-        }}
-      />}
-    </div>
+      <section className="panel">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+          <h2>
+            Accounts{' '}
+            {!loading && !failed && <span className="ml-1 text-sm text-(--sub)">({total})</span>}
+          </h2>
+          <UsersFilters filters={filters} setFilters={setFilters} setPage={setPage} />
+        </div>
+        {message && (
+          <p role="status" className="px-5 pb-3 text-(--brand)">
+            {message}
+          </p>
+        )}
+        {failed ? (
+          <div role="alert" className="p-5">
+            <p>Could not load users. Check your access or try again.</p>
+            <button className="text-link cursor-pointer" onClick={refreshUsers}>
+              Try again
+            </button>
+          </div>
+        ) : (
+          <UsersList
+            users={users}
+            loading={loading}
+            page={page}
+            setPage={setPage}
+            totalPages={Math.ceil(total / filters.pageSize) || 1}
+            onUserChanged={refreshUsers}
+            notify={setMessage}
+          />
+        )}
+      </section>
+      {local && adding && (
+        <AddUserModal
+          onClose={() => setAdding(false)}
+          onUserCreated={() => {
+            setMessage('User created.');
+            refreshUsers();
+          }}
+        />
+      )}
+    </>
   );
 }

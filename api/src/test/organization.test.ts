@@ -43,7 +43,7 @@ describe('Organization API Test Suite', function () {
   });
 
   describe('GET /organizations', function () {
-    let testOrganizations: LeanOrganization[] = [];
+    const testOrganizations: LeanOrganization[] = [];
 
     beforeAll(async function () {
       // Create multiple test organizations for pagination tests
@@ -323,7 +323,7 @@ describe('Organization API Test Suite', function () {
 
   describe('POST /organizations', function () {
     let testUser: any;
-    let createdOrganizations: LeanOrganization[] = [];
+    const createdOrganizations: LeanOrganization[] = [];
 
     beforeEach(async function () {
       testUser = await createTestUser('USER');

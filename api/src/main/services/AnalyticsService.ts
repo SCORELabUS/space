@@ -1,75 +1,44 @@
-import { startOfToday, format, subDays } from 'date-fns';
+import type AnalyticsRepository from '../repositories/mongoose/AnalyticsRepository';
 
-import container from '../config/container';
-import AnalyticsRepository from '../repositories/mongoose/AnalyticsRepository';
-import CacheService from './CacheService';
+const utcDay = (time: number) => new Date(time).toISOString().slice(0, 10);
+const weekday = new Intl.DateTimeFormat('en', { weekday: 'long', timeZone: 'UTC' });
 
-class AnalyticsService {
-  private readonly analyticsRepository: AnalyticsRepository;
-  private readonly cacheService: CacheService;
-  private readonly expirationTime: number = 24 * 60 * 60; // 24 hours in seconds
+export default class AnalyticsService {
+  private readonly repository: AnalyticsRepository;
+  private readonly pending = new Set<Promise<void>>();
 
-  constructor() {
-    this.analyticsRepository = container.resolve('analyticsRepository');
-    this.cacheService = container.resolve('cacheService');
+  constructor({ analyticsRepository }: { analyticsRepository: AnalyticsRepository }) {
+    this.repository = analyticsRepository;
   }
 
-  async checkDayRollover(isFeatureCall: boolean = false): Promise<void> {
-    const today = format(startOfToday(), 'yyyy-MM-dd');
-    const lastPersistedDate = await this.cacheService.get('analytics.lastPersistedDate') || today;
-    const lastApiCalls = await this.cacheService.get('analytics.apiCalls') ?? 0;
-    const lastEvaluations = await this.cacheService.get('analytics.evaluations') ?? 0;
-    if (today !== lastPersistedDate) {
-      // Persist previous day's counters
-      await this.analyticsRepository.create({
-        date: lastPersistedDate,
-        apiCalls: lastApiCalls ?? 0,
-        evaluations: lastEvaluations ?? 0,
-      });
-
-      // Reset counters
-      await this.cacheService.set('analytics.lastPersistedDate', today, this.expirationTime, true);
-      await this.cacheService.set('analytics.apiCalls', 1, this.expirationTime, true);
-      await this.cacheService.set('analytics.evaluations', 1, this.expirationTime, true);
-    }else{
-      await this.cacheService.set('analytics.apiCalls', lastApiCalls + 1, this.expirationTime, true);
-      if (isFeatureCall) {
-        await this.cacheService.set('analytics.evaluations', lastEvaluations + 1, this.expirationTime, true);
-      }
-    }
+  record(evaluation: boolean) {
+    const write = this.repository.increment(utcDay(Date.now()), evaluation);
+    this.pending.add(write);
+    void write.catch(() => {
+      console.warn('Could not update daily API counters');
+    }).finally(() => this.pending.delete(write));
   }
 
-  private async _getWeeklyData(metric: 'apiCalls' | 'evaluations'): Promise<{ labels: string[]; data: number[] }> {
-    const analytics = await this.analyticsRepository.findWeeklyAnalytics();
-
-    analytics.push({
-      date: format(startOfToday(), 'yyyy-MM-dd'),
-      apiCalls: await this.cacheService.get('analytics.apiCalls') ?? 0,
-      evaluations: await this.cacheService.get('analytics.evaluations') ?? 0,
-    })
-
-    const labels = analytics.map(entry => format(new Date(entry.date), 'EEEE'));
-    const data = analytics.map(entry => entry[metric]);
-    let i = 1;
-    while (labels.length < 7) {
-      const lastDate = analytics.length > 0 ? new Date(analytics[analytics.length - 1].date) : new Date();
-      const previousDate = subDays(lastDate, i);
-
-      labels.unshift(format(previousDate, 'EEEE').substring(0, 3)); // Get short day name
-      data.unshift(0);
-      i++;
-    }
-
-    return { labels, data };
+  async drain() {
+    await Promise.allSettled(this.pending);
   }
 
-  async getWeeklyApiCalls(): Promise<{ labels: string[]; data: number[] }> {
-    return this._getWeeklyData('apiCalls');
+  private async weekly(metric: 'apiCalls' | 'evaluations') {
+    const now = Date.now();
+    const dates = Array.from({ length: 7 }, (_, i) => utcDay(now - (6 - i) * 86_400_000));
+    const records = await this.repository.findWeeklyAnalytics(dates);
+    const counts = new Map(records.map(row => [row.date, row[metric]]));
+    return {
+      labels: dates.map(date => weekday.format(new Date(date))),
+      data: dates.map(date => counts.get(date) ?? 0),
+    };
   }
 
-  async getWeeklyEvaluations(): Promise<{ labels: string[]; data: number[] }> {
-    return this._getWeeklyData('evaluations');
+  getWeeklyApiCalls() {
+    return this.weekly('apiCalls');
+  }
+
+  getWeeklyEvaluations() {
+    return this.weekly('evaluations');
   }
 }
-
-export default AnalyticsService;

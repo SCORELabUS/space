@@ -6,6 +6,12 @@ export interface Service {
 }
 
 export interface RetrievedService {
+  disabled?: boolean;
+  source?: 'manual' | 'sphere';
+  sphere?: {
+    status: 'blocked' | 'degraded' | 'ready' | 'applying' | 'checking' | 'queued';
+    error?: string;
+  };
   name: string;
   defaultVersion?: string;
   activePricings: Record<string, PricingEntry>;

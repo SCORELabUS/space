@@ -1,3 +1,4 @@
+import { workspaceAudit } from './WorkspaceAudit';
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
@@ -18,14 +19,14 @@ const originValidator = (origin: string | undefined, cb: OriginValidatorCallback
     return cb(null, true);
   }
   return cb(null, false);
-}
+};
 
 const corsOptions: cors.CorsOptions = {
-    origin: originValidator,
-    methods: ['GET', 'HEAD', 'OPTIONS', 'POST', 'PUT', 'DELETE'], // Specify allowed methods
-    credentials: true, // Allow credentials if needed
-    exposedHeaders: [CAPABILITIES_HEADER, 'ETag', 'X-Pricing-Syntax-Version', 'Idempotent-Replayed', 'Retry-After'], // Readable by browser clients
-  }
+  origin: originValidator,
+  methods: ['GET', 'HEAD', 'OPTIONS', 'POST', 'PUT', 'PATCH', 'DELETE'], // Specify allowed methods
+  credentials: true, // Allow credentials if needed
+  exposedHeaders: [CAPABILITIES_HEADER, 'ETag', 'X-Total-Count', 'X-Pricing-Syntax-Version', 'Idempotent-Replayed', 'Retry-After'], // Readable by browser clients
+};
 
 const loadGlobalMiddlewares = (app: express.Application) => {
   // First, so that every response (errors and preflights included) advertises the capabilities.
@@ -73,6 +74,7 @@ const loadGlobalMiddlewares = (app: express.Application) => {
 
   // Apply analytics tracking middleware
   app.use(analyticsTrackerMiddleware);
+  app.use(workspaceAudit);
 };
 
 export default loadGlobalMiddlewares;

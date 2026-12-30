@@ -644,7 +644,7 @@ describe('Features API Test Suite', function () {
       expect(response.status).toEqual(200);
       expect(response.body.error).toBeDefined();
       expect(response.body.error.code).toBe("INVALID_EXPECTED_CONSUMPTION");
-    })
+    });
 
     it('Should return 200: Given expired renewable usage level', async function () {
       const serviceName = testUsageLimitId.split('-')[0];

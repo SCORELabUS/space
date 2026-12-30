@@ -1,3 +1,4 @@
+import type { Favorite } from '../types/models/Favorite';
 import { randomBytes } from 'node:crypto';
 import { scoretechAlias } from './identity/scoretechAlias';
 import container from '../config/container';
@@ -50,6 +51,20 @@ class UserService {
       throw new Error('INVALID DATA: User not found');
     }
     return this.sanitizeUserForRequester(user, reqUser, username);
+  }
+
+  favorites(user: LeanUser) {
+    return this.userRepository.favorites(user.id);
+  }
+
+  async editFavorite(user: LeanUser, orgId: string, favorite: Favorite, add: boolean) {
+    if (add) {
+      const org = await this.organizationService.findById(orgId);
+      if (!org || (user.role !== 'ADMIN' && org.owner !== user.username &&
+          !org.members.some(member => member.username === user.username))) return null;
+    }
+    const { path, label, type } = favorite;
+    return this.userRepository.editFavorite(user.id, { path, label: label.trim(), type }, add);
   }
 
   async findByApiKey(apiKey: string) {

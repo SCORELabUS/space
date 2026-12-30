@@ -327,7 +327,6 @@ class ServiceService {
               await this.cacheService.set(`pricing.url.${url}`, pricing, 3600, true);
             } catch (err) {
               // Don't fail the pricing retrieval if cache set fails. Log for debugging.
-              // eslint-disable-next-line no-console
               console.debug('Cache set failed for pricing.url.' + url, err);
             }
           }

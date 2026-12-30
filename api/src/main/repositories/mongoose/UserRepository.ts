@@ -1,3 +1,4 @@
+import type { Favorite } from '../../types/models/Favorite';
 import bcrypt from 'bcryptjs';
 import { toPlainObject } from '../../utils/mongoose';
 import RepositoryBase from '../RepositoryBase';
@@ -7,6 +8,25 @@ import { UserRole } from '../../types/permissions';
 import { generateUserApiKey } from '../../utils/users/helpers';
 
 class UserRepository extends RepositoryBase {
+  async favorites(id: string) {
+    const profile = await UserMongoose.findById(id).select('favorites').lean();
+    if (!profile) throw new Error('Missing user');
+    return profile.favorites ?? [];
+  }
+
+  async editFavorite(id: string, favorite: Favorite, add: boolean) {
+    // Conditional writes preserve concurrent edits made from other devices.
+    if (add) {
+      await UserMongoose.updateOne(
+        { _id: id, 'favorites.path': { $ne: favorite.path }, 'favorites.199': { $exists: false } },
+        { $push: { favorites: { $each: [favorite], $position: 0 } } }
+      );
+    } else {
+      await UserMongoose.updateOne({ _id: id }, { $pull: { favorites: { path: favorite.path } } });
+    }
+    return this.favorites(id);
+  }
+
   async findBySphereIdentity(issuer: string, subject: string): Promise<LeanUser | null> {
     const user = await UserMongoose.findOne({ 'sphereIdentity.issuer': issuer, 'sphereIdentity.subject': subject });
     return user ? user.toObject({ virtuals: true }) as unknown as LeanUser : null;
@@ -184,7 +204,7 @@ class UserRepository extends RepositoryBase {
     const updatedUser = await UserMongoose.findOneAndUpdate({ username: username }, userData, {
       new: true,
       projection: { password: 0, apiKey: 0 },
-    })
+    });
 
     if (!updatedUser) {
       throw new Error('INVALID DATA: User not found');

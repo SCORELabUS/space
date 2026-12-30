@@ -1,269 +1,366 @@
-// React import not required with the new JSX transform
+import { SaveLocation } from '@/components/Shortcuts';
+import BulkChanges from '@/components/contracts/BulkChanges';
+import { contractId } from '@/lib/contracts';
+import type { Subscription } from '@/types/Subscription';
+import { canManage } from '@/lib/workspace';
+import CreateContract from '@/components/contracts/CreateContract';
+import CustomSelect from '../../components/CustomSelect';
+import { useEffect, useRef, useState } from 'react';
+import { useSearchParams, useLocation } from 'react-router';
+import { FiBarChart2, FiList, FiSearch, FiSliders } from 'react-icons/fi';
 import useAuth from '@/hooks/useAuth';
 import { useOrganization } from '@/hooks/useOrganization';
+import { useServiceDirectory } from '@/hooks/useServiceDirectory';
 import useContracts from '@/hooks/useContracts';
-import { useEffect, useState, useMemo } from 'react';
-import { getServices, getPricingsFromService } from '@/api/services/servicesApi';
+import BillingForecast from '@/components/contracts/BillingForecast';
 import SummaryCards from '@/components/contracts/SummaryCards';
 import PlansDistributionChart from '@/components/contracts/PlansDistributionChart';
 import AddonsByPlanCharts from '@/components/contracts/AddonsByPlanCharts';
-// ExpectedRevenueCard removed until revenue calc is fixed
 import ContractsTable from '@/components/contracts/ContractsTable';
-
-const normalizePlanName = (plan?: string | null) => {
-  const normalized = String(plan ?? '').trim();
-  return normalized ? normalized.toUpperCase() : 'UNKNOWN';
-};
+import './contracts.css';
 
 export default function ContractsDashboard() {
+  const [creating, setCreating] = useState(false);
   const { user } = useAuth();
   const { currentOrganization } = useOrganization();
-  const apiKey = user?.apiKey ?? '';
+  const [params, setParams] = useSearchParams();
   const {
-    contracts,
-    
-    page,
-    setPage,
-    limit,
-    setLimit,
-    total,
-    serviceFilter,
-    setServiceFilter,
-  } = useContracts(apiKey, currentOrganization?.id);
-
-  const [availableServices, setAvailableServices] = useState<string[]>([]);
-  const [selectedService, setSelectedService] = useState<string | undefined>(serviceFilter);
-  const [availableVersions, setAvailableVersions] = useState<string[]>([]);
-  const [selectedVersion, setSelectedVersion] = useState<string | undefined>(undefined);
-
-  // Reset all states when organization changes
-  useEffect(() => {
-    setAvailableServices([]);
-    setSelectedService(undefined);
-    setAvailableVersions([]);
-    setSelectedVersion(undefined);
-  }, [currentOrganization?.id]);
-
-  useEffect(() => {
-    if (!currentOrganization) return;
-    getServices(apiKey, currentOrganization.id).then(list => {
-      const names = (list || []).map((s: any) => s.name).filter(Boolean);
-      setAvailableServices(names);
-      // auto-select the first service by default (do not provide an "All services" option)
-      if (names.length > 0) {
-        setSelectedService(prev => (prev && names.includes(prev) ? prev : names[0]));
-      } else {
-        setSelectedService(undefined);
-      }
-    }).catch(() => {
-      setAvailableServices([]);
-      setSelectedService(undefined);
+    query: { filters, page, limit, analysis },
+    result,
+    loading,
+    error,
+    retry,
+  } = useContracts(user.apiKey, currentOrganization?.id, params);
+  const { services, error: directoryFailed, reload } = useServiceDirectory();
+  const manager = !!currentOrganization && canManage(user, currentOrganization);
+  const [selected, select] = useState(new Map<string, Subscription>());
+  const [selecting, enable] = useState(false);
+  const [dialog, open] = useState<'impact' | 'export' | null>(
+    params.get('bulk') === 'impact' && manager ? 'impact' : null
+  );
+  const toggle = (row: Subscription) =>
+    select(previous => {
+      const next = new Map(previous);
+      const id = contractId(row);
+      if (!next.delete(id)) next.set(id, row);
+      return next;
     });
-  }, [apiKey, currentOrganization]);
+  const scope = JSON.stringify(filters);
+  useEffect(() => {
+    select(new Map());
+    enable(false);
+  }, [scope, analysis]);
+  const service = services.find(s => s.name === filters.service);
+  const versions = Object.keys({ ...service?.activePricings, ...service?.archivedPricings });
+  const [more, setMore] = useState(!!(filters.plan || filters.addOn));
+  const search = useRef<HTMLInputElement>(null);
+  const { state } = useLocation();
+  useEffect(() => {
+    if (state?.focusSearch) {
+      const frame = requestAnimationFrame(() => search.current?.focus());
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [state?.focusSearch]);
 
   useEffect(() => {
-    // when selectedService changes, fetch its pricing versions
-    if (!currentOrganization || !selectedService) {
-      setAvailableVersions([]);
-      setSelectedVersion(undefined);
-      return;
+    function shortcut(event: KeyboardEvent) {
+      if (
+        event.key !== '/' ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        document.querySelector('dialog[open]') ||
+        (event.target instanceof HTMLElement &&
+          event.target.closest('input,textarea,select,[contenteditable]'))
+      )
+        return;
+      event.preventDefault();
+      search.current?.focus();
     }
-    getPricingsFromService(apiKey, currentOrganization.id, selectedService, 'active')
-      .then(pricings => {
-        setAvailableVersions(pricings.map(p => p.version));
-      })
-      .catch(() => setAvailableVersions([]));
-  }, [apiKey, currentOrganization, selectedService]);
-
-  // keep hook filter in sync with selectedService
-  useEffect(() => {
-    setServiceFilter(selectedService);
-  }, [selectedService, setServiceFilter]);
-
-  const normalizedContracts = useMemo(() => {
-    return (contracts || []).map(c => ({
-      ...c,
-      services: (c.services || []).map((service: any) => ({
-        ...service,
-        subscriptionPlan: normalizePlanName(service.subscriptionPlan),
-      })),
-      subscriptionPlans: c.subscriptionPlans
-        ? Object.fromEntries(
-            Object.entries(c.subscriptionPlans).map(([serviceName, planName]) => [serviceName, normalizePlanName(planName)]),
-          )
-        : c.subscriptionPlans,
-    }));
-  }, [contracts]);
-
-  // const distinctPlans = Object.keys(plansDistribution).length; // use localPlansDistribution below (filtered)
-  // Client-side filtered view so the whole dashboard reflects the selected service/version
-  const filteredContracts = useMemo(() => {
-    let res = normalizedContracts;
-    if (selectedService) {
-      const svc = selectedService.toLowerCase();
-      res = res.filter(c => {
-        const inServices = (c.services || []).some((s: any) => (s.serviceName || '').toLowerCase() === svc);
-        const inMap = c.subscriptionPlans ? Object.keys(c.subscriptionPlans).some(k => k.toLowerCase() === svc) : false;
-        return inServices || inMap;
-      });
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, []);
+  function update(next: Record<string, string>) {
+    const values = new URLSearchParams(params);
+    values.delete('bulk');
+    if (!next.page && !('view' in next)) values.delete('page');
+    if ('service' in next && !('view' in next)) values.delete('version');
+    for (const [key, value] of Object.entries(next)) {
+      if (value) values.set(key, value);
+      else values.delete(key);
     }
-    if (selectedVersion) {
-      const ver = String(selectedVersion).replace(/^v/i, '').toLowerCase();
-      res = res.filter(c => {
-        return (c.services || []).some((s: any) => {
-          const pv = (s.pricingVersion ?? '').toString().replace(/^v/i, '').toLowerCase();
-          if (selectedService) {
-            if ((s.serviceName || '').toLowerCase() !== selectedService.toLowerCase()) return false;
-          }
-          return pv === ver;
-        });
-      });
-    }
-    return res;
-  }, [normalizedContracts, selectedService, selectedVersion]);
-
-  const filteredTotalContracts = filteredContracts.length;
-
-  // derive plansDistribution and addonsByPlan from filteredContracts (so the charts reflect selection)
-  const { localPlansDistribution, localAddonsByPlan } = useMemo(() => {
-    const map: Record<string, number> = {};
-    const addonMap: Record<string, Record<string, number>> = {};
-    for (const c of filteredContracts) {
-      if (c.subscriptionPlans) {
-        for (const [serviceName, planName] of Object.entries(c.subscriptionPlans)) {
-          const plan = planName || 'unknown';
-          map[plan] = (map[plan] || 0) + 1;
-          const addonsForService = c.subscriptionAddOns ? (c.subscriptionAddOns as Record<string, Record<string, number>>)[serviceName] : undefined;
-          if (addonsForService) {
-            addonMap[plan] = addonMap[plan] || {};
-            for (const [addonName, qty] of Object.entries(addonsForService || {})) {
-              addonMap[plan][addonName] = (addonMap[plan][addonName] || 0) + Number(qty || 0);
-            }
-          }
-        }
-      }
-      if (c.services) {
-        for (const s of c.services) {
-          const plan = s.subscriptionPlan ?? 'unknown';
-          map[plan] = (map[plan] || 0) + 1;
-          if (s.subscriptionAddOns) {
-            addonMap[plan] = addonMap[plan] || {};
-            for (const [addonName, qty] of Object.entries(s.subscriptionAddOns || {})) {
-              addonMap[plan][addonName] = (addonMap[plan][addonName] || 0) + Number(qty || 0);
-            }
-          }
-        }
-      }
-    }
-    return { localPlansDistribution: map, localAddonsByPlan: addonMap };
-  }, [filteredContracts]);
-
-  const distinctPlans = Object.keys(localPlansDistribution).length;
-
-  // compute distinct add-ons across all plans in the filtered view
-  const distinctAddOnsCount = useMemo(() => {
-    const set = new Set<string>();
-    for (const plan of Object.keys(localAddonsByPlan || {})) {
-      const addons = localAddonsByPlan[plan] || {};
-      for (const addon of Object.keys(addons || {})) set.add(addon);
-    }
-    return set.size;
-  }, [localAddonsByPlan]);
-
+    setParams(values, { replace: !('service' in next && 'view' in next) });
+  }
+  const clear = () => setParams(analysis ? { view: 'analysis' } : {}, { replace: true });
   return (
-    <div className="max-w-7xl mx-auto py-10 px-4 md:px-0">
-      <div className="flex items-center justify-between mb-6">
+    <>
+      <div className="page-heading">
         <div>
-          <h1 className="text-3xl font-bold text-indigo-800 dark:text-gray-100">Contracts Dashboard</h1>
-          <p className="text-sm text-gray-500 mt-1">Overview of the active contracts, plans distribution and expected monthly revenue.</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <div className="relative">
-            <select
-              aria-label="Select service"
-              value={selectedService ?? ''}
-              onChange={e => setSelectedService(e.target.value)}
-              disabled={availableServices.length === 0}
-              className="cursor-pointer appearance-none px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg shadow-sm text-sm w-56 pr-8 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {availableServices.length === 0 ? (
-                <option value="">No services available</option>
-              ) : (
-                availableServices.map(s => <option key={s} value={s}>{s}</option>)
-              )}
-            </select>
-            <div className="pointer-events-none absolute inset-y-0 right-2 flex items-center">
-              <svg className="w-4 h-4 text-gray-400" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <path d="M6 8l4 4 4-4" />
-              </svg>
+          <div className="flex flex-wrap items-center gap-1">
+            <h1>Contracts</h1>
+            <div className="flex items-center">
+              <SaveLocation />
             </div>
+          </div>
+          <p>Subscriptions and billing for {currentOrganization?.name}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {currentOrganization && canManage(user, currentOrganization) && (
+            <button className="btn btn-primary cursor-pointer" onClick={() => setCreating(true)}>
+              Create contract
+            </button>
+          )}
+          <div className="view-modes" role="group" aria-label="View">
+            <button
+              className="btn cursor-pointer"
+              aria-pressed={!analysis}
+              onClick={() => update({ view: '' })}
+            >
+              <FiList />
+              List
+            </button>
+            <button
+              className="btn cursor-pointer"
+              aria-pressed={analysis}
+              onClick={() => update({ view: 'analysis' })}
+            >
+              <FiBarChart2 />
+              Analysis
+            </button>
           </div>
         </div>
       </div>
-
-      {availableServices.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 px-4">
-          <div className="max-w-md text-center">
-            <div className="w-20 h-20 mx-auto mb-6 rounded-full bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center">
-              <svg className="w-10 h-10 text-indigo-600 dark:text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-              </svg>
-            </div>
-            <h2 className="text-2xl font-bold text-gray-800 dark:text-gray-100 mb-3">No data to display</h2>
-            <p className="text-gray-600 dark:text-gray-400 mb-6">
-              To view contract metrics and analytics, you need to create a service and add contracts for it first.
-            </p>
-            <div className="flex flex-col sm:flex-row gap-3 justify-center">
-              <a
-                href="/services"
-                className="inline-flex items-center justify-center px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-lg transition-colors cursor-pointer"
+      {creating && <CreateContract close={() => setCreating(false)} />}
+      <section className="panel" aria-label="Contract search">
+        <form className="filter-strip" onSubmit={e => e.preventDefault()}>
+          <label className="search-input">
+            <FiSearch />
+            <input
+              ref={search}
+              type="search"
+              maxLength={256}
+              placeholder="Name, email or user ID"
+              aria-label="Search contracts"
+              aria-keyshortcuts="/"
+              title="Focus search with /"
+              value={params.get('search') ?? ''}
+              onChange={e => update({ search: e.target.value })}
+            />
+          </label>
+          <CustomSelect
+            aria-label="Service"
+            value={filters.service ?? ''}
+            onValueChange={nextValue => update({ service: nextValue })}
+          >
+            <option value="">All services</option>
+            {filters.service && !service && <option>{filters.service}</option>}
+            {services.map(s => (
+              <option key={s.name}>{s.name}</option>
+            ))}
+          </CustomSelect>
+          {(filters.service || filters.version) && (
+            <CustomSelect
+              aria-label="Version"
+              value={filters.version ?? ''}
+              onValueChange={nextValue => update({ version: nextValue })}
+            >
+              <option value="">All versions</option>
+              {filters.version && !versions.includes(filters.version) && (
+                <option>{filters.version}</option>
+              )}
+              {versions.map(v => (
+                <option value={v} key={v}>
+                  v{v}
+                </option>
+              ))}
+            </CustomSelect>
+          )}
+          <CustomSelect
+            aria-label="Contract status"
+            value={filters.status ?? ''}
+            onValueChange={nextValue => update({ status: nextValue })}
+          >
+            <option value="">All statuses</option>
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+          </CustomSelect>
+          <button
+            className="btn btn-secondary cursor-pointer"
+            type="button"
+            aria-expanded={more}
+            aria-controls="contract-options"
+            onClick={() => setMore(!more)}
+          >
+            <FiSliders /> Filters
+            {!more && (filters.plan || filters.addOn)
+              ? ' · ' + [filters.plan, filters.addOn].filter(Boolean).length
+              : ''}
+          </button>
+          {Object.keys(filters).length > 0 && (
+            <button className="text-link cursor-pointer" type="button" onClick={clear}>
+              Clear
+            </button>
+          )}
+          <div
+            hidden={!more}
+            id="contract-options"
+            className="w-full grid-cols-1 gap-3 not-[hidden]:grid sm:grid-cols-2"
+          >
+            <label>
+              Plan
+              <input
+                type="search"
+                maxLength={256}
+                placeholder="Filter by plan"
+                value={params.get('plan') ?? ''}
+                onChange={e => update({ plan: e.target.value })}
+              />
+            </label>
+            <label>
+              Add-on
+              <input
+                type="search"
+                maxLength={256}
+                placeholder="Filter by add-on"
+                value={params.get('addOn') ?? ''}
+                onChange={e => update({ addOn: e.target.value })}
+              />
+            </label>
+          </div>
+        </form>
+        {!loading && !error && result && result.total > 0 && (
+          <div className="flex flex-wrap items-center gap-3 border-y border-(--rule) px-4 py-2">
+            <span className="mr-auto text-[13px] text-(--sub)">
+              {selected.size
+                ? selected.size + ' selected'
+                : result.total.toLocaleString('en') + ' matching'}
+            </span>
+            {!analysis && (
+              <button
+                className="text-link cursor-pointer"
+                onClick={() => {
+                  enable(!selecting);
+                  select(new Map());
+                }}
               >
-                Create Service
-              </a>
+                {selecting ? 'Cancel selection' : 'Select'}
+              </button>
+            )}
+            {selecting && !analysis && (
+              <button
+                className="text-link cursor-pointer"
+                onClick={() =>
+                  select(
+                    new Map([
+                      ...selected,
+                      ...result.rows.map(row => [contractId(row), row] as const),
+                    ])
+                  )
+                }
+              >
+                Select page
+              </button>
+            )}
+            <button
+              className="btn btn-secondary cursor-pointer"
+              disabled={selecting && !selected.size}
+              onClick={() => open('export')}
+            >
+              Export
+            </button>
+            {manager && (
+              <button
+                className="btn btn-secondary cursor-pointer"
+                disabled={selecting && !selected.size}
+                onClick={() => open('impact')}
+              >
+                Bulk changes
+              </button>
+            )}
+            {dialog && (dialog === 'export' || manager) && (
+              <BulkChanges
+                mode={dialog}
+                selected={[...selected.values()]}
+                filters={filters}
+                total={result.total}
+                services={services.map(s => s.name)}
+                close={changed => {
+                  open(null);
+                  if (params.has('bulk')) update({ bulk: '' });
+                  if (changed) {
+                    select(new Map());
+                    enable(false);
+                    retry();
+                  }
+                }}
+              />
+            )}
+          </div>
+        )}
+        {directoryFailed && (
+          <p className="px-5" role="alert">
+            Service list unavailable.{' '}
+            <button className="text-link cursor-pointer" onClick={reload}>
+              Try again
+            </button>
+          </p>
+        )}
+        {loading ? (
+          <div role="status" className="grid gap-3 p-5 text-(--sub)">
+            <div aria-hidden className="grid gap-3 motion-safe:animate-pulse">
+              {[1, 2, 3].map(i => (
+                <div key={i} className="h-8 rounded-md bg-(--soft)" />
+              ))}
             </div>
+            {analysis ? 'Calculating across all matching contracts…' : 'Loading contracts…'}
+          </div>
+        ) : error ? (
+          <p role="alert" className="p-6">
+            Could not load contracts.{' '}
+            <button className="text-link cursor-pointer" onClick={retry}>
+              Try again
+            </button>
+          </p>
+        ) : !result?.rows.length ? (
+          <div className="p-10 text-center">
+            <h2>{result?.total ? 'No contracts on this page' : 'No matching contracts'}</h2>
+            {page > 1 ? (
+              <button className="text-link cursor-pointer" onClick={() => update({ page: '1' })}>
+                First page
+              </button>
+            ) : (
+              Object.keys(filters).length > 0 && (
+                <button className="text-link cursor-pointer" onClick={clear}>
+                  Clear filters
+                </button>
+              )
+            )}
+          </div>
+        ) : (
+          !analysis && (
+            <ContractsTable
+              contracts={result.rows}
+              selection={selecting ? selected : undefined}
+              toggle={toggle}
+              {...{ limit, page, filters, update }}
+              total={result.total}
+            />
+          )
+        )}
+      </section>
+      {analysis && !loading && !error && result && result.total > 0 && (
+        <div className="page-enter mt-5">
+          <SummaryCards total={result.total} stats={result.distribution} />
+          <div className="contract-plots">
+            <PlansDistributionChart
+              stats={result.distribution}
+              onService={name => update({ service: name, view: '', page: '1' })}
+            />
+            <BillingForecast periods={result.distribution.periods} />
+            <AddonsByPlanCharts stats={result.distribution} />
           </div>
         </div>
-      ) : (
-        <>
-          <SummaryCards totalContracts={filteredTotalContracts} totalPlans={distinctPlans} distinctAddOnsCount={distinctAddOnsCount} />
-
-          <div className="flex">
-            <div className="flex-grow">
-              <PlansDistributionChart data={localPlansDistribution} />
-            </div>
-          </div>
-
-          <div className="mt-8">
-            <div className="mt-6">
-              {/* Add-on breakdown charts */}
-              <div className="mb-4">
-                <h3 className="text-lg font-semibold text-gray-700 dark:text-gray-200">Add-ons by plan</h3>
-                <div className="text-sm text-gray-500">Shows how many times each add-on was contracted per plan</div>
-              </div>
-              <div className="flex justify-center gap-4">
-                <AddonsByPlanCharts addonsByPlan={localAddonsByPlan} plansOrder={Object.keys(localPlansDistribution)} />
-              </div>
-            </div>
-            <div className='flex justify-evenly items-center my-8'>
-              <div className='h-0.5 bg-gray-400 w-[45%]'></div>
-              <div className='w-4 h-4 rounded-full border-2 border-gray-500'></div>
-              <div className='h-0.5 bg-gray-400 w-[45%]'></div>
-            </div>
-            <ContractsTable
-              contracts={filteredContracts}
-              page={page}
-              setPage={setPage}
-              limit={limit}
-              setLimit={setLimit}
-              total={total}
-              selectedService={selectedService}
-              availableVersions={availableVersions}
-              selectedVersion={selectedVersion}
-              setSelectedVersion={setSelectedVersion}
-            />
-          </div>
-        </>
       )}
-    </div>
+    </>
   );
 }
