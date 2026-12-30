@@ -1,3 +1,4 @@
+import { organizationLogo } from './organizationLogo';
 import container from '../config/container';
 import { OrganizationApiKeyRole } from '../types/permissions';
 import OrganizationRepository from '../repositories/mongoose/OrganizationRepository';
@@ -391,7 +392,12 @@ class OrganizationService {
         organization.default = updateData.default;
       }
 
-      await this.organizationRepository.update(organizationId, updateData);
+      const changes = Object.fromEntries(Object.entries(updateData).filter(([field]) =>
+        ['name', 'owner', 'default', 'icon'].includes(field)));
+      if ('logoPixels' in updateData) changes.logo = organizationLogo(updateData.logoPixels);
+      else if ('icon' in changes && organization.logo) changes.logo = null;
+      if ('logo' in changes && Object.keys(changes).length === 1 && changes.logo === (organization.logo ?? null)) return;
+      await this.organizationRepository.update(organizationId, changes);
     } finally {
       await container.resolve('eventService').revalidateContractConnections();
     }

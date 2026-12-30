@@ -1,294 +1,290 @@
+import { SaveLocation } from '@/components/Shortcuts';
 import { useEffect, useState } from 'react';
-import { FiLayers, FiFileText, FiServer, FiArrowRight, FiCalendar } from 'react-icons/fi';
-import { motion } from 'framer-motion';
-import { useNavigate } from 'react-router';
-import useAuth from '../../hooks/useAuth';
-import { useOrganization } from '@/hooks/useOrganization';
+import { useLocation } from 'react-router';
+import Link from '@/components/WorkspaceLink';
 import {
-  getContractsCount,
-  getServicesCount,
-  getActivePricingsCount,
-} from '@/api/dashboardApi';
-import { getServices } from '@/api/services/servicesApi';
-import { getContracts } from '@/api/contracts/contractsApi';
-import StatCard from '@/components/StatCard';
-import type { Service } from '@/types/Services';
+  FiAlertTriangle,
+  FiArrowLeft,
+  FiArrowRight,
+  FiArrowUpRight,
+  FiChevronRight,
+  FiClock,
+  FiFileText,
+  FiGitBranch,
+  FiLayers,
+  FiSearch,
+} from 'react-icons/fi';
+import { useOrganization } from '@/hooks/useOrganization';
+import { useServiceDirectory } from '@/hooks/useServiceDirectory';
+import useAuth from '@/hooks/useAuth';
+import { getContractDetail, getContracts } from '@/api/contracts/contractsApi';
 import type { Subscription } from '@/types/Subscription';
+import OrganizationMark from '@/components/organizations/OrganizationMark';
+import ServiceRows from '@/components/services/ServiceRows';
+import { contactName, contractId } from '@/lib/contracts';
+import { decodeVisits, recentKey, serviceSummary, type Visit } from '@/lib/workspace';
+import { backToList } from '@/lib/navigation';
 
-const containerVariants = {
-  hidden: { opacity: 0 },
-  visible: {
-    opacity: 1,
-    transition: {
-      staggerChildren: 0.1,
-    },
-  },
-};
+type Shortcut = Visit & { name: string };
+const shortcut = (c: Subscription): Shortcut => ({
+  type: 'contract',
+  id: contractId(c),
+  name: contactName(c),
+});
 
-const itemVariants = {
-  hidden: { opacity: 0, y: 20 },
-  visible: {
-    opacity: 1,
-    y: 0,
-    transition: {
-      duration: 0.5,
-    },
-  },
-};
+function savedVisits(key: string) {
+  try {
+    return decodeVisits(sessionStorage.getItem(key));
+  } catch {
+    return [];
+  }
+}
 
 export default function WelcomePage() {
   const { user } = useAuth();
-  const { currentOrganization } = useOrganization();
-  const navigate = useNavigate();
-  const [stats, setStats] = useState({
-    contracts: undefined as number | undefined,
-    services: undefined as number | undefined,
-    pricings: undefined as number | undefined,
-  });
-  const [services, setServices] = useState<Service[]>([]);
-  const [contracts, setContracts] = useState<Subscription[]>([]);
-  const [loading, setLoading] = useState(true);
-
+  const { currentOrganization: org } = useOrganization();
+  const location = useLocation();
+  const directory = useServiceDirectory();
+  const [contracts, setContracts] = useState<{ total?: number; list: Shortcut[] }>();
+  const [visits, setVisits] = useState<Shortcut[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const id = org?.id;
   useEffect(() => {
-    if (!currentOrganization?.id) {
-      // Reset states when no organization is selected
-      setStats({ contracts: undefined, services: undefined, pricings: undefined });
-      setServices([]);
-      setContracts([]);
-      setLoading(false);
-      return;
-    }
-
-    let mounted = true;
-    
-    // Reset states and start loading
-    setStats({ contracts: undefined, services: undefined, pricings: undefined });
-    setServices([]);
-    setContracts([]);
-    setLoading(true);
-    
-    Promise.all([
-      getContractsCount(user.apiKey, currentOrganization.id),
-      getServicesCount(user.apiKey, currentOrganization.id),
-      getActivePricingsCount(user.apiKey, currentOrganization.id),
-      getServices(user.apiKey, currentOrganization.id, { limit: 5 }),
-      getContracts(user.apiKey, currentOrganization.id, { limit: 5 }),
-    ]).then(([contractsCount, servicesCount, pricingsCount, servicesList, contractsResult]) => {
-      if (mounted) {
-        setStats({ contracts: contractsCount, services: servicesCount, pricings: pricingsCount });
-        setServices(servicesList || []);
-        setContracts(contractsResult.data || []);
-        setLoading(false);
-      }
-    }).catch(err => {
-      console.error('Error loading dashboard data:', err);
-      if (mounted) setLoading(false);
+    if (!id) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    getContracts(user.apiKey, id, { limit: 4, status: 'active' }, undefined, signal)
+      .then(({ data, total }) => {
+        if (!signal.aborted) setContracts({ list: data.map(shortcut), total });
+      })
+      .catch(() => {
+        if (!signal.aborted) setFailed(true);
+      });
+    const history = savedVisits(recentKey(user.username, id));
+    Promise.all(
+      history.map(async (visit): Promise<Shortcut | null> => {
+        if (visit.type === 'service') return { ...visit, name: visit.id };
+        try {
+          return shortcut(await getContractDetail(user.apiKey, id, visit.id));
+        } catch {
+          return null;
+        }
+      })
+    ).then(rows => {
+      if (!signal.aborted) setVisits(rows.filter(row => row !== null));
     });
-    return () => {
-      mounted = false;
-    };
-  }, [user.apiKey, currentOrganization?.id]);
-
-  const formatDate = (date: string | Date | undefined) => {
-    if (!date) return 'N/A';
-    return new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-  };
-
+    return () => controller.abort();
+  }, [id, user.apiKey, user.username, attempt]);
+  if (!org) return null;
+  const valid = visits.filter(
+    item => item.type === 'contract' || directory.services.some(s => s.name === item.id)
+  );
+  const rows = valid.length ? valid.slice(0, 4) : contracts?.list;
+  const { versions, attention } = serviceSummary(directory.services);
+  const stats = [
+    {
+      title: 'Active contracts',
+      Icon: FiFileText,
+      path: '/contracts/dashboard?status=active',
+      value: contracts?.total,
+    },
+    {
+      title: 'Services',
+      Icon: FiLayers,
+      path: '/services',
+      value: directory.loading || directory.error ? undefined : directory.services.length,
+    },
+    {
+      title: 'Active pricing versions',
+      Icon: FiGitBranch,
+      path: '/services',
+      value: directory.loading || directory.error ? undefined : versions,
+    },
+  ];
   return (
-    <div className="min-h-screen flex items-center justify-center py-10 px-4 md:px-0">
-      <div className="max-w-7xl w-full">
-        <motion.div
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6 }}
-          className="mb-10"
+    <>
+      {location.state?.fromOrganizations && user.role === 'ADMIN' && (
+        <Link
+          className="back-link text-link cursor-pointer"
+          state={{ restore: true }}
+          to={backToList('/organizations', location.state.fromOrganizations)}
         >
-        <h1 className="text-4xl md:text-5xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-indigo-500 via-blue-400 to-purple-400 dark:from-indigo-300 dark:via-blue-300 dark:to-purple-400 mb-2">
-          Welcome to SPACE
-        </h1>
-        <p className="text-gray-600 dark:text-gray-400 text-lg">
-          {currentOrganization?.name ? `Organization: ${currentOrganization.name}` : 'Select an organization to get started'}
-        </p>
-      </motion.div>
-
-      <motion.div
-        variants={containerVariants}
-        initial="hidden"
-        animate="visible"
-        className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10"
-      >
-        <motion.div variants={itemVariants}>
-          <StatCard
-            title="Managed contracts"
-            value={stats.contracts ?? ''}
-            icon={<FiFileText size={36} />}
-            color="text-blue-500"
-            loading={loading}
-          />
-        </motion.div>
-        <motion.div variants={itemVariants}>
-          <StatCard
-            title="Configured services"
-            value={stats.services ?? ''}
-            icon={<FiServer size={36} />}
-            color="text-indigo-500"
-            loading={loading}
-          />
-        </motion.div>
-        <motion.div variants={itemVariants}>
-          <StatCard
-            title="Active pricings"
-            value={stats.pricings ?? ''}
-            icon={<FiLayers size={36} />}
-            color="text-purple-500"
-            loading={loading}
-          />
-        </motion.div>
-      </motion.div>
-
-      <motion.div
-        variants={containerVariants}
-        initial="hidden"
-        animate="visible"
-        className="grid grid-cols-1 lg:grid-cols-2 gap-6"
-      >
-        {/* Recent Services */}
-        <motion.div variants={itemVariants} className="bg-white dark:bg-gray-800 rounded-2xl shadow-lg border border-gray-100 dark:border-gray-700 p-6">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100 flex items-center gap-2">
-              <FiServer className="text-indigo-500" />
-              Recent Services
-            </h2>
-            <button
-              onClick={() => navigate(`/services`)}
-              className="text-sm text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 flex items-center gap-1 cursor-pointer transition-colors"
-            >
-              View all <FiArrowRight />
-            </button>
+          <FiArrowLeft />
+          Back to organizations
+        </Link>
+      )}
+      <div className="page-heading">
+        <div className="flex items-center gap-3">
+          <OrganizationMark logo={org.logo} icon={org.icon} name={org.name} className="size-12" />
+          <div>
+            <div className="flex flex-wrap items-center gap-1">
+              <h1>{org.name}</h1>
+              <div className="flex items-center">
+                <SaveLocation />
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-x-4 text-sm">
+              <Link className="text-link cursor-pointer" to="/members">
+                Members
+              </Link>
+              <Link className="text-link cursor-pointer" to="/organization-settings">
+                Settings
+              </Link>
+            </div>
           </div>
-          {loading ? (
-            <div className="space-y-3">
-              {[1, 2, 3].map(i => (
-                <div key={i} className="animate-pulse bg-gray-200 dark:bg-gray-700 h-16 rounded-lg" />
-              ))}
-            </div>
-          ) : services.length === 0 ? (
-            <div className="text-center py-8 text-gray-500 dark:text-gray-400">
-              <FiServer className="mx-auto mb-2" size={32} />
-              <p>No services yet</p>
-              <button
-                onClick={() => navigate(`/services`)}
-                className="mt-3 text-sm text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
-              >
-                Create your first service
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {services.map((service, idx) => (
-                <motion.div
-                  key={service.name}
-                  initial={{ opacity: 0, x: -20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: idx * 0.1 }}
-                  onClick={() => navigate(`/services/${service.name}`)}
-                  className="cursor-pointer p-4 bg-gradient-to-r from-indigo-50 to-blue-50 dark:from-gray-700 dark:to-gray-600 rounded-lg hover:shadow-md transition-shadow border border-indigo-100 dark:border-gray-600"
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex-1">
-                      <h3 className="font-semibold text-gray-800 dark:text-gray-100">{service.name}</h3>
-                      <p className="text-sm text-gray-600 dark:text-gray-300">
-                        {Object.keys(service.activePricings || {}).length} active pricing{Object.keys(service.activePricings || {}).length !== 1 ? 's' : ''}
-                      </p>
-                    </div>
-                    <FiArrowRight className="text-indigo-500" />
-                  </div>
-                </motion.div>
-              ))}
-            </div>
-          )}
-        </motion.div>
-
-        {/* Recent Contracts */}
-        <motion.div variants={itemVariants} className="bg-white dark:bg-gray-800 rounded-2xl shadow-lg border border-gray-100 dark:border-gray-700 p-6">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100 flex items-center gap-2">
-              <FiFileText className="text-blue-500" />
-              Recent Contracts
-            </h2>
-            <button
-              onClick={() => navigate(`/contracts/dashboard`)}
-              className="text-sm text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 flex items-center gap-1 cursor-pointer transition-colors"
-            >
-              View all <FiArrowRight />
-            </button>
-          </div>
-          {loading ? (
-            <div className="space-y-3">
-              {[1, 2, 3].map(i => (
-                <div key={i} className="animate-pulse bg-gray-200 dark:bg-gray-700 h-16 rounded-lg" />
-              ))}
-            </div>
-          ) : contracts.length === 0 ? (
-            <div className="text-center py-8 text-gray-500 dark:text-gray-400">
-              <FiFileText className="mx-auto mb-2" size={32} />
-              <p>No contracts yet</p>
-              <button
-                onClick={() => navigate(`/contracts/dashboard`)}
-                className="mt-3 text-sm text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-              >
-                View contracts dashboard
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {contracts.map((contract, idx) => {
-                const displayName = contract.userContact?.firstName && contract.userContact?.lastName
-                  ? `${contract.userContact.firstName} ${contract.userContact.lastName}`
-                  : contract.userContact?.username || contract.userId || 'Unknown User';
-                
-                return (
-                  <motion.div
-                    key={contract.userId || idx}
-                    initial={{ opacity: 0, x: -20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ delay: idx * 0.1 }}
-                    className="p-4 bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-gray-700 dark:to-gray-600 rounded-lg border border-blue-100 dark:border-gray-600"
-                  >
-                    <div className="flex items-start justify-between">
-                      <div className="flex-1">
-                        <h3 className="font-semibold text-gray-800 dark:text-gray-100 mb-1">
-                          {displayName}
-                        </h3>
-                        <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
-                          <FiCalendar size={12} />
-                          <span>{formatDate(contract.billingPeriod?.startDate)}</span>
-                          {contract.billingPeriod?.endDate && (
-                            <>
-                              <span>→</span>
-                              <span>{formatDate(contract.billingPeriod.endDate)}</span>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <span className={`inline-block px-2 py-1 text-xs font-medium rounded ${
-                          contract.active
-                            ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300'
-                            : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400'
-                        }`}>
-                          {contract.active ? 'Active' : 'Inactive'}
-                        </span>
-                      </div>
-                    </div>
-                  </motion.div>
-                );
-              })}
-            </div>
-          )}
-        </motion.div>
-      </motion.div>
+        </div>
+        <Link
+          className="btn btn-primary cursor-pointer"
+          to="/contracts/dashboard"
+          state={{ focusSearch: true }}
+        >
+          <FiSearch />
+          Find contract
+        </Link>
       </div>
-    </div>
+      {contracts?.total === 0 && !directory.error && !directory.loading && (
+        <section className="panel mb-5 p-5">
+          <h2>Set up your workspace</h2>
+          <p className="mt-1 text-(--sub)">
+            Start with a pricing, subscribe a customer and verify access before integrating SPACE.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-4">
+            <Link to="/services" className="text-link cursor-pointer">
+              1. {versions ? 'Review pricing' : 'Add a service'}
+            </Link>
+            <Link to="/contracts/dashboard" className="text-link cursor-pointer">
+              2. Create a contract
+            </Link>
+            <Link to="/playground" className="text-link cursor-pointer">
+              3. Test access
+            </Link>
+            <Link to="/api-keys" className="text-link cursor-pointer">
+              4. Connect your app
+            </Link>
+          </div>
+        </section>
+      )}
+      {attention.map(service => (
+        <div
+          key={service.name}
+          className="panel mb-5 flex flex-wrap items-center gap-4 p-5 bg-[var(--warm)]"
+        >
+          <FiAlertTriangle className="text-xl text-[var(--down)]" />
+          <div className="min-w-0 flex-1 basis-52">
+            <strong className="break-words">
+              {service.name} · Synchronization {service.sphere?.status}
+            </strong>
+            <p className="mt-1 text-[13px]">
+              Check the latest sync with SPHERE before changing pricing versions.
+            </p>
+          </div>
+          <Link
+            className="btn btn-secondary cursor-pointer"
+            to={'/services/' + encodeURIComponent(service.name)}
+          >
+            Review <FiArrowRight />
+          </Link>
+        </div>
+      ))}
+      {(failed || directory.error) && (
+        <p role="alert" className="mb-4">
+          Some workspace data is unavailable.{' '}
+          <button
+            className="text-link cursor-pointer"
+            onClick={() => {
+              if (failed) {
+                setFailed(false);
+                setAttempt(n => n + 1);
+              }
+              if (directory.error) directory.reload();
+            }}
+          >
+            Try again
+          </button>
+        </p>
+      )}
+      <div className="overview-stats panel">
+        {stats.map(({ title, Icon, path, value }) => (
+          <Link key={title} to={path} className="overview-stat cursor-pointer">
+            <span>
+              <Icon />
+              {title}
+            </span>
+            <strong>{value?.toLocaleString('en') ?? '—'}</strong>
+            <FiArrowUpRight />
+          </Link>
+        ))}
+      </div>
+      <div className="overview-panels">
+        <section className="panel">
+          <div className="panel-heading">
+            <h2>Services</h2>
+            <Link className="text-link cursor-pointer" to="/services">
+              View all <FiArrowRight />
+            </Link>
+          </div>
+          {directory.services.length ? (
+            <ServiceRows
+              ids={directory.services.map(s => s.name)}
+              limit={10}
+              page={1}
+              services={directory.services.slice(0, 4)}
+            />
+          ) : (
+            <p className="p-5">
+              {directory.loading
+                ? 'Loading services…'
+                : directory.error
+                  ? 'Services unavailable'
+                  : 'No services yet.'}
+            </p>
+          )}
+        </section>
+        <section className="panel">
+          <div className="panel-heading">
+            <h2>{valid.length ? 'Pick up where you left off' : 'Active contracts'}</h2>
+            {valid.length ? (
+              <FiClock />
+            ) : (
+              <Link className="text-link cursor-pointer" to="/contracts/dashboard?status=active">
+                View all <FiArrowRight />
+              </Link>
+            )}
+          </div>
+          {rows?.length ? (
+            rows.map(row => (
+              <Link
+                className="resource-row cursor-pointer"
+                key={row.type + row.id}
+                to={
+                  (row.type === 'service' ? '/services/' : '/contracts/') +
+                  encodeURIComponent(row.id)
+                }
+              >
+                <span className="resource-icon">
+                  {row.type === 'service' ? <FiLayers /> : <FiFileText />}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <strong className="block truncate">{row.name}</strong>
+                  <small className="truncate">
+                    {row.type === 'service' ? 'Service' : 'Contract · ' + row.id}
+                  </small>
+                </span>
+                <FiChevronRight />
+              </Link>
+            ))
+          ) : (
+            <p className="p-5">
+              {failed
+                ? 'Contracts unavailable'
+                : contracts
+                  ? 'No active contracts.'
+                  : 'Loading contracts…'}
+            </p>
+          )}
+        </section>
+      </div>
+    </>
   );
 }

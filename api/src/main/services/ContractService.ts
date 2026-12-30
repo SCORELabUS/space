@@ -109,6 +109,23 @@ export interface NovationPreview {
   dormantServices: string[];
 }
 
+export function subscriptionLimits(pricing: LeanPricing, planName?: string, selected: Record<string, number> = {}) {
+  const planKey = Object.keys(pricing.plans ?? {}).find(key => key.toLowerCase() === planName?.toLowerCase());
+  const limits: Record<string, number | boolean | undefined> = { ...(planKey ? pricing.plans![planKey].usageLimits ?? {} : {}) };
+
+  // In pricing order, as feature evaluation applies them (later add-ons win).
+  for (const [addOnName, addOn] of Object.entries(pricing.addOns ?? {})) {
+    const quantity = selected[addOnName];
+    if (!(quantity > 0)) continue;
+    for (const [limit, value] of Object.entries(addOn.usageLimits ?? {})) limits[limit] = value;
+    for (const [limit, value] of Object.entries(addOn.usageLimitsExtensions ?? {})) {
+      if (typeof limits[limit] === 'number') limits[limit] = (limits[limit] as number) + value * quantity;
+    }
+  }
+
+  return limits;
+}
+
 /**
  * Numeric usage limits that the subscription would set below what the contract
  * has already consumed. Limits as feature evaluation computes them: the plan's
@@ -127,20 +144,7 @@ function usageBelowConsumption(
     const levels = usageLevels[service];
     if (!levels) continue;
 
-    const planName = subscription.subscriptionPlans[service];
-    const planKey = Object.keys(pricing.plans ?? {}).find(key => key.toLowerCase() === planName?.toLowerCase());
-    const limits: Record<string, number | boolean | undefined> = { ...(planKey ? pricing.plans![planKey].usageLimits ?? {} : {}) };
-    const selected = subscription.subscriptionAddOns[service] ?? {};
-
-    // In pricing order, as feature evaluation applies them (later add-ons win).
-    for (const [addOnName, addOn] of Object.entries(pricing.addOns ?? {})) {
-      const quantity = selected[addOnName];
-      if (!(quantity > 0)) continue;
-      for (const [limit, value] of Object.entries(addOn.usageLimits ?? {})) limits[limit] = value;
-      for (const [limit, value] of Object.entries(addOn.usageLimitsExtensions ?? {})) {
-        if (typeof limits[limit] === 'number') limits[limit] = (limits[limit] as number) + value * quantity;
-      }
-    }
+    const limits = subscriptionLimits(pricing, subscription.subscriptionPlans[service], subscription.subscriptionAddOns[service]);
 
     for (const [limit, level] of Object.entries(levels)) {
       const newLimit = limits[limit];
@@ -522,6 +526,30 @@ class ContractService {
     }
 
     return { contract, services };
+  }
+
+  // Only enrich the response. Never put derived limits into storage or the contract cache.
+  async withUsageLimits(contract: LeanContract) {
+    const usageLevels = { ...contract.usageLevels };
+    for (const [name, levels] of Object.entries(usageLevels)) {
+      const version = contract.contractedServices?.[name];
+      if (!version || !Object.keys(levels).length) continue;
+      try {
+        const pricing = await this.serviceService.showPricing(name, version, contract.organizationId);
+        const selected = contract.subscriptionAddOns?.[name] ?? {};
+        if (Object.keys(selected).some(key => selected[key] > 0 && !pricing.addOns?.[key])) continue;
+        const limits = subscriptionLimits(pricing, contract.subscriptionPlans?.[name], selected);
+        usageLevels[name] = Object.fromEntries(Object.entries(levels).map(([key, level]) => {
+          const limit = limits[key];
+          return [key, typeof limit === 'number' && Number.isFinite(limit) && limit >= 0
+            ? { ...level, limit } : level];
+        }));
+      } catch {
+        // An unavailable historical pricing must not hide the customer's recorded consumption.
+        console.warn('Could not resolve usage limits for a contracted pricing version.');
+      }
+    }
+    return { ...contract, usageLevels };
   }
 
   async show(userId: string, organizationId: string): Promise<LeanContract> {

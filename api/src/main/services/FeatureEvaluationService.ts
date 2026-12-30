@@ -90,7 +90,8 @@ class FeatureEvaluationService {
   async eval(
     userId: string,
     reqOrg: any,
-    options: FeatureEvalQueryParams
+    options: FeatureEvalQueryParams,
+    onDecision?: (decisions: Record<string,boolean>) => void
   ): Promise<
     | SimpleFeatureEvaluation
     | DetailedFeatureEvaluation
@@ -112,7 +113,8 @@ class FeatureEvaluationService {
       pricingContext,
       subscriptionContext,
       evaluationContext,
-      !options.details
+      !options.details,
+      onDecision
     );
 
     await this.cacheService.set(featuresCacheKey(contract.organizationId, userId, 'eval'), evaluationResults, 3600, true); // Cache for 1 hour
@@ -467,7 +469,6 @@ class FeatureEvaluationService {
                 await this.cacheService.set(`pricing.url.${url}`, pricing, 3600, true);
               } catch (err) {
                 // Don't fail the pricing retrieval if cache set fails. Log for debugging.
-                // eslint-disable-next-line no-console
                 console.debug('Cache set failed for pricing.url.' + url, err);
               }
             }

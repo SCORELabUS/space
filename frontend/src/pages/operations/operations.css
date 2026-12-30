@@ -1,0 +1,124 @@
+.op-alert .usage-track,
+.op-card .usage-track {
+  height: 8px;
+  overflow: hidden;
+  margin: 9px 0;
+  background: var(--rule);
+  border-radius: 6px;
+}
+.op-alert .usage-track > div,
+.op-card .usage-track > div {
+  height: 100%;
+  border-radius: inherit;
+}
+.op-tabs,
+.op-row,
+.op-alert strong {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+}
+.op-tabs {
+  justify-content: flex-start;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--edge);
+  flex-wrap: wrap;
+}
+.op-tabs button {
+  padding: 10px 6px;
+  border-bottom: 2px solid transparent;
+  color: var(--sub);
+}
+.op-tabs button[aria-pressed='true'] {
+  border-color: var(--brand);
+  color: var(--brand);
+  font-weight: 650;
+}
+.op-columns,
+.op-pair,
+.op-lab {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  overflow-wrap: anywhere;
+}
+.op-pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.op-lab {
+  grid-template-columns: minmax(230px, 27%) minmax(0, 1fr);
+}
+.op-lab label,
+.op-form label {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+  color: var(--sub);
+  font-size: 13px;
+}
+.op-input,
+.op-form input:not([type='checkbox']) {
+  display: block;
+  width: 100%;
+  min-height: 42px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  padding: 8px 11px;
+  color: var(--ink);
+  background: var(--sheet);
+}
+.op-alert {
+  display: block;
+  padding: 14px 20px;
+  border-top: 1px solid var(--rule);
+}
+.op-alert:hover {
+  background: var(--hover);
+}
+.op-alert > span,
+.op-card > p {
+  color: var(--sub);
+  font-size: 13px;
+  display: block;
+  margin-top: 5px;
+}
+.op-alert svg {
+  color: var(--brand);
+}
+.op-card {
+  padding: 20px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.op-row {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--rule);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.op-row:last-child {
+  border: none;
+}
+.op-row > span:last-child {
+  flex-shrink: 0;
+}
+.op-form button {
+  min-height: 40px;
+}
+@media (max-width: 1080px) {
+  .op-columns,
+  .op-lab .op-pair {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 760px) {
+  .op-lab,
+  .op-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .op-card {
+    padding: 16px;
+  }
+}

@@ -35,6 +35,10 @@ export const ROUTE_PERMISSIONS: RoutePermission[] = [
   { path: '/auth/sphere/complete', methods: ['POST'], isPublic: true },
   { path: '/auth/sphere/connection', methods: ['GET'], allowedUserRoles: ['ADMIN', 'USER'], requiresUser: true },
 
+  { path: '/organizations/*/notifications', methods: ['GET', 'PATCH'], allowedUserRoles: ['ADMIN', 'USER'], requiresUser: true },
+  { path: '/organizations/*/operations', methods: ['GET'], allowedUserRoles: ['ADMIN', 'USER'], requiresUser: true },
+  { path: '/organizations/*/contracts/*/simulation', methods: ['POST'], allowedUserRoles: ['ADMIN', 'USER'], requiresUser: true },
+
   // SPHERE synchronization (before general service routes).
   { path: '/organizations/*/services/*/synchronization/resume', methods: ['POST'], allowedUserRoles: ['ADMIN', 'USER'], requiresUser: true },
   { path: '/services/*/synchronization/resume', methods: ['POST'], allowedUserRoles: [], allowedOrgRoles: ['ALL', 'MANAGEMENT'] },
@@ -283,6 +287,12 @@ export const ROUTE_PERMISSIONS: RoutePermission[] = [
   // ============================================
   // Analytics Routes
   // ============================================
+  {
+    path: '/analytics/organizations',
+    methods: ['GET'],
+    allowedUserRoles: ['ADMIN'],
+    requiresUser: true,
+  },
   {
     path: '/analytics/**',
     methods: ['GET'],

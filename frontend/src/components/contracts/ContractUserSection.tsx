@@ -1,37 +1,33 @@
-import { motion } from 'framer-motion';
 import type { UserContact } from '@/types/Subscription';
 
 interface Props {
-  userContact?: UserContact;
+  userContact: UserContact & { phone?: string };
+  userId: string;
 }
 
-export default function ContractUserSection({ userContact }: Props) {
+export default function ContractUserSection({ userContact, userId }: Props) {
+  const { firstName, lastName, username, email, phone } = userContact;
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3 }}
-      className="bg-white dark:bg-gray-800 rounded-lg shadow p-6"
-    >
-      <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">User Information</h3>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div>
-          <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Username</label>
-          <p className="text-gray-900 dark:text-white mt-1">{userContact?.username || 'N/A'}</p>
-        </div>
-        <div>
-          <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Email</label>
-          <p className="text-gray-900 dark:text-white mt-1">{userContact?.email || 'N/A'}</p>
-        </div>
-        <div>
-          <label className="text-sm font-medium text-gray-500 dark:text-gray-400">First Name</label>
-          <p className="text-gray-900 dark:text-white mt-1">{userContact?.firstName || 'N/A'}</p>
-        </div>
-        <div>
-          <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Last Name</label>
-          <p className="text-gray-900 dark:text-white mt-1">{userContact?.lastName || 'N/A'}</p>
-        </div>
-      </div>
-    </motion.div>
+    <section className="panel p-4 sm:p-5">
+      <h2>Customer</h2>
+      <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-3 text-right font-medium [&>dt]:text-left [&>dt]:font-normal [&>dt]:text-(--sub)">
+        <dt>First name</dt>
+        <dd>{firstName || '—'}</dd>
+        <dt>Last name</dt>
+        <dd>{lastName || '—'}</dd>
+        <dt>Username</dt>
+        <dd>{username || '—'}</dd>
+        <dt>Email</dt>
+        <dd>{email || '—'}</dd>
+        {phone && (
+          <>
+            <dt>Phone</dt>
+            <dd>{phone}</dd>
+          </>
+        )}
+        <dt>User ID</dt>
+        <dd className="select-all font-mono text-[13px]">{userId}</dd>
+      </dl>
+    </section>
   );
 }

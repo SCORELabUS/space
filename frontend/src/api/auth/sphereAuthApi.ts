@@ -1,5 +1,5 @@
 import axios from '@/lib/axios';
-import type { UserData } from '@/contexts/AuthContext';
+import type { UserData } from '@/contexts/auth';
 
 export type SpherePending = { kind: 'signup' | 'login' | 'link' | 'error'; suggestedUsername?: string; error?: string };
 const options = { withCredentials: true, timeout: 15000 };

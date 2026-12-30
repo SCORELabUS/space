@@ -1,3 +1,4 @@
+import type { Favorite } from '../../../types/models/Favorite';
 import bcrypt from 'bcryptjs';
 import mongoose, { Document, Schema } from 'mongoose';
 import { generateUserApiKey, hashPassword } from '../../../utils/users/helpers';
@@ -23,6 +24,11 @@ export const scoretechEmailIndexOptions = {
 };
 
 const userSchema = new Schema({
+  favorites: {
+    type: [new Schema({ path: String, label: String, type: { type: String } }, { _id: false })],
+    select: false,
+    default: undefined,
+  },
   username: {
     type: String,
     required: true,
@@ -98,6 +104,7 @@ userSchema.pre('save', async function(next) {
 });
 
 export interface UserDocument extends Document {
+  favorites?: Favorite[];
   username: string;
   password?: string;
   sphereIdentity?: { issuer: string; subject: string };

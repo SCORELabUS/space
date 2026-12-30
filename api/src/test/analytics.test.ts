@@ -62,5 +62,5 @@ describe('Analytics API Test Suite', function () {
         expect(response.body.data[i]).toBe(0);
       }
     });
-  })
+  });
 });

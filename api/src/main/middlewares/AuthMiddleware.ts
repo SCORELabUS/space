@@ -183,7 +183,10 @@ const checkPermissions = async (req: Request, res: Response, next: NextFunction)
         }
         res.setHeader('Cache-Control', 'no-store');
         try {
-          const user = await container.resolve('scoretechIdentityService').authenticate(session);
+          const user = await container.resolve('scoretechIdentityService').authenticate(session, (maxAge: number) => {
+            const config = identityConfig();
+            res.cookie(SESSION_COOKIE, session, { httpOnly: true, sameSite: 'lax', secure: config.secure, path: config.apiPath, maxAge });
+          });
           if (user) {
             req.user = user;
             req.authType = 'user';

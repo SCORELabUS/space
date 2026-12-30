@@ -1,22 +1,26 @@
-import { BrowserRouter, Route, Routes, Navigate, useLocation } from "react-router";
+import FavoritesProvider from '@/contexts/FavoritesProvider';
+import { BrowserRouter, Route, Routes, Navigate, useLocation } from 'react-router';
 import SphereAuthPage from '../pages/sphere-auth';
-import MainPage from "../pages/main";
-import LoggedLayout from "@/layouts/logged-view";
-import MembersPage from "@/pages/members";
-import ApiKeysPage from "@/pages/api-keys";
-import ServicesPage from "@/pages/services";
-import ServiceDetailPage from "@/pages/services/ServiceDetailPage";
-import SettingsPage from "@/pages/settings";
-import ContractsDashboard from "@/pages/contracts/ContractsDashboard";
-import ContractDetailPage from "@/pages/contracts/ContractDetailPage";
-import InstanceMonitoringPage from "@/pages/instance-monitoring";
-import OrganizationSettingsPage from "@/pages/organization-settings";
-import RegisterPage from "@/pages/register";
-import NotFoundPage from "@/pages/not-found";
-import UsersPage from "@/pages/users";
-import OrganizationsPage from "@/pages/organizations";
-import useAuth from "@/hooks/useAuth";
-import type { ReactNode } from "react";
+import MainPage from '../pages/main';
+import LoggedLayout from '@/layouts/logged-view';
+import RegisterPage from '@/pages/register';
+import NotFoundPage from '@/pages/not-found';
+import useAuth from '@/hooks/useAuth';
+import { lazy, type ReactNode } from 'react';
+
+const Activity = lazy(() => import('@/pages/operations/Activity'));
+const Playground = lazy(() => import('@/pages/operations/Playground'));
+const MembersPage = lazy(() => import('@/pages/members'));
+const ApiKeysPage = lazy(() => import('@/pages/api-keys'));
+const ServicesPage = lazy(() => import('@/pages/services'));
+const ServiceDetailPage = lazy(() => import('@/pages/services/ServiceDetailPage'));
+const SettingsPage = lazy(() => import('@/pages/settings'));
+const ContractsDashboard = lazy(() => import('@/pages/contracts/ContractsDashboard'));
+const ContractDetailPage = lazy(() => import('@/pages/contracts/ContractDetailPage'));
+const InstanceMonitoringPage = lazy(() => import('@/pages/instance-monitoring'));
+const OrganizationSettingsPage = lazy(() => import('@/pages/organization-settings'));
+const UsersPage = lazy(() => import('@/pages/users'));
+const OrganizationsPage = lazy(() => import('@/pages/organizations'));
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { isAuthenticated } = useAuth();
@@ -30,33 +34,85 @@ function RequireAuth({ children }: { children: ReactNode }) {
 function RequireRole({ children, allowedRoles }: { children: ReactNode; allowedRoles: string[] }) {
   const { user } = useAuth();
   const userRole = user?.role?.trim().toUpperCase();
-  
+
   if (!allowedRoles.map(r => r.toUpperCase()).includes(userRole)) {
     return <NotFoundPage />;
   }
-  
+
   return <>{children}</>;
 }
 
 export function SpaceRouter() {
-  const { config } = useAuth();
+  const { config, isAuthenticated, user } = useAuth();
   return (
     <BrowserRouter basename={import.meta.env.BASE_URL}>
       <Routes>
-        <Route path="/" element={<MainPage/>}/>
-        <Route path="/auth/sphere" element={config.provider === 'local' ? <SphereAuthPage /> : <Navigate to="/" replace />}/>
-        <Route path="/register" element={config.provider === 'local' ? <RegisterPage /> : <Navigate to="/" replace />}/>
-        <Route path="/contracts/dashboard" element={<RequireAuth><LoggedLayout><ContractsDashboard/></LoggedLayout></RequireAuth>} />
-        <Route path="/contracts/:userId" element={<RequireAuth><LoggedLayout><ContractDetailPage/></LoggedLayout></RequireAuth>} />
-        <Route path="/instance-monitoring" element={<RequireAuth><RequireRole allowedRoles={['ADMIN']}><LoggedLayout><InstanceMonitoringPage/></LoggedLayout></RequireRole></RequireAuth>} />
-        <Route path="/users" element={<RequireAuth><RequireRole allowedRoles={['ADMIN']}><LoggedLayout><UsersPage/></LoggedLayout></RequireRole></RequireAuth>} />
-        <Route path="/organizations" element={<RequireAuth><RequireRole allowedRoles={['ADMIN']}><LoggedLayout><OrganizationsPage/></LoggedLayout></RequireRole></RequireAuth>} />
-        <Route path="/members" element={<RequireAuth><LoggedLayout><MembersPage/></LoggedLayout></RequireAuth>}/>
-        <Route path="/api-keys" element={<RequireAuth><LoggedLayout><ApiKeysPage/></LoggedLayout></RequireAuth>}/>
-        <Route path="/services" element={<RequireAuth><LoggedLayout><ServicesPage/></LoggedLayout></RequireAuth>}/>
-        <Route path="/services/:name" element={<RequireAuth><LoggedLayout><ServiceDetailPage/></LoggedLayout></RequireAuth>}/>
-        <Route path="/settings" element={<RequireAuth><LoggedLayout><SettingsPage/></LoggedLayout></RequireAuth>}/>
-        <Route path="/organization-settings" element={<RequireAuth><LoggedLayout><OrganizationSettingsPage/></LoggedLayout></RequireAuth>}/>
+        <Route
+          path="/auth/sphere"
+          element={config.provider === 'local' ? <SphereAuthPage /> : <Navigate to="/" replace />}
+        />
+        <Route
+          path="/register"
+          element={config.provider === 'local' ? <RegisterPage /> : <Navigate to="/" replace />}
+        />
+        {!isAuthenticated && <Route path="/" element={<MainPage />} />}
+        <Route
+          element={
+            <RequireAuth>
+              <FavoritesProvider key={user?.username}>
+                <LoggedLayout />
+              </FavoritesProvider>
+            </RequireAuth>
+          }
+        >
+          {isAuthenticated && <Route index element={<MainPage />} />}
+          <Route path="/activity" element={<Activity />} />
+          <Route path="/playground" element={<Playground />} />
+          <Route path="/contracts/dashboard" element={<ContractsDashboard />} />
+          <Route path="/contracts/:userId" element={<ContractDetailPage />} />
+          <Route path="/members" element={<MembersPage />} />
+          <Route path="/api-keys" element={<ApiKeysPage />} />
+          <Route path="/services" element={<ServicesPage />} />
+          <Route path="/services/:name" element={<ServiceDetailPage />} />
+          <Route path="/organizations/:orgId">
+            <Route index element={<MainPage />} />
+            <Route path="activity" element={<Activity />} />
+            <Route path="playground" element={<Playground />} />
+            <Route path="contracts/dashboard" element={<ContractsDashboard />} />
+            <Route path="contracts/:userId" element={<ContractDetailPage />} />
+            <Route path="organization-settings" element={<OrganizationSettingsPage />} />
+            <Route path="members" element={<MembersPage />} />
+            <Route path="api-keys" element={<ApiKeysPage />} />
+            <Route path="services" element={<ServicesPage />} />
+            <Route path="services/:name" element={<ServiceDetailPage />} />
+          </Route>
+          <Route
+            path="/instance-monitoring"
+            element={
+              <RequireRole allowedRoles={['ADMIN']}>
+                <InstanceMonitoringPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="/users"
+            element={
+              <RequireRole allowedRoles={['ADMIN']}>
+                <UsersPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="/organizations"
+            element={
+              <RequireRole allowedRoles={['ADMIN']}>
+                <OrganizationsPage />
+              </RequireRole>
+            }
+          />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/organization-settings" element={<OrganizationSettingsPage />} />
+        </Route>
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </BrowserRouter>

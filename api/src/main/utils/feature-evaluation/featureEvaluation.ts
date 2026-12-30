@@ -14,21 +14,28 @@ async function evaluateAllFeatures(
   pricingContext: PricingContext,
   subscriptionContext: SubscriptionContext,
   evaluationContext: EvaluationContext,
-  simple: boolean = true
+  simple: boolean = true,
+  onDecision?: (decisions: Record<string,boolean>) => void
 ): Promise<SimpleFeatureEvaluation | DetailedFeatureEvaluation> {
   const features = Object.keys(evaluationContext);
   const result: SimpleFeatureEvaluation | DetailedFeatureEvaluation = {};
+  const decisions: Record<string,boolean> = Object.create(null);
 
   for (const featureId of features) {
-    result[featureId] = await evaluateFeature(
+    // The compact API represents both a denial and a failed expression as
+    // false. Distinguish them before projecting, without a second evaluation.
+    const decision = await evaluateFeature(
       featureId,
       pricingContext,
       subscriptionContext,
       evaluationContext,
-      { simple: simple }
-    );
+      { simple: false }
+    ) as FeatureEvaluationResult;
+    if (!decision.error) decisions[featureId] = decision.eval;
+    result[featureId] = simple ? decision.eval : decision;
   }
 
+  if (Object.keys(decisions).length) onDecision?.(decisions);
   return result;
 }
 

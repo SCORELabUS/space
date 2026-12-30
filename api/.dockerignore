@@ -1,0 +1,12 @@
+# Only the inputs to the Dockerfile. Never send local pricing data or credentials.
+*
+!package.json
+!pnpm-lock.yaml
+!tsconfig.json
+!src/
+src/*
+!src/main/
+src/main/docker/
+**/.env*
+**/*.pem
+**/.DS_Store

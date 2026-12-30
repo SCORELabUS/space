@@ -5,37 +5,25 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   rate-limit-test:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 20
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      # --------------------------------------------------
-      # Node + pnpm
-      # --------------------------------------------------
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 21
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          version: 9.15.9
-
-      - name: Install dependencies
-        run: |
-          pnpm install
-
-      # --------------------------------------------------
-      # ENV
-      # --------------------------------------------------
-
-      - name: Create .env
+          node-version: '22.24.0'
+      - name: Create disposable Compose environment
         run: |
           cat <<EOF > .env
           ENVIRONMENT=production
@@ -44,61 +32,42 @@ jobs:
           JWT_SECRET=test_secret
           EOF
 
-      # --------------------------------------------------
-      # Docker
-      # --------------------------------------------------
-
-      - name: Build and start containers
+      - name: Build containers and wait for health checks
         working-directory: docker/local
+        run: docker compose up -d --build --wait --wait-timeout 120
+
+      - name: Check client routing, static files and API runtime
         run: |
-          docker compose up -d --build
+          set -eu
+          origin=http://127.0.0.1:5403
+          curl -fsS "$origin/" -D "$RUNNER_TEMP/index.headers" -o "$RUNNER_TEMP/index.html"
+          grep -iq '^cache-control: .*no-cache' "$RUNNER_TEMP/index.headers"
+          curl -fsS "$origin/contracts" -o "$RUNNER_TEMP/contracts.html"
+          cmp "$RUNNER_TEMP/index.html" "$RUNNER_TEMP/contracts.html"
+          asset=$(grep -Eo '/assets/[^"]+\.js"' "$RUNNER_TEMP/index.html" | head -1 | tr -d '"')
+          test -n "$asset"
+          curl -fsS --compressed "$origin$asset" -D "$RUNNER_TEMP/asset.headers" -o /dev/null
+          grep -iq '^content-type: .*javascript' "$RUNNER_TEMP/asset.headers"
+          grep -iq '^content-encoding: gzip' "$RUNNER_TEMP/asset.headers"
+          grep -iq '^cache-control: .*immutable' "$RUNNER_TEMP/asset.headers"
+          test "$(curl -sS "$origin/assets/missing.js" -o /dev/null -w '%{http_code}')" = 404
+          docker exec space-server node -e "
+            const assert = require('node:assert/strict');
+            require.resolve('dotenv');
+            for (const name of ['typescript', 'vitest']) {
+              assert.throws(() => require.resolve(name), { code: 'MODULE_NOT_FOUND' });
+            }
+          "
 
-      # --------------------------------------------------
-      # Healthcheck
-      # --------------------------------------------------
-
-      - name: Wait for nginx healthcheck
-        run: |
-          timeout 120 bash -c '
-            until [ "$(docker inspect --format="{{json .State.Health.Status}}" space-nginx)" = "\"healthy\"" ];
-            do
-              echo "Waiting for nginx..."
-              sleep 5
-            done
-          '
-
-      # --------------------------------------------------
-      # Rate limit verification
-      # --------------------------------------------------
-
-      - name: Install tsx
-        run: |
-          pnpm add -D tsx
-      
       - name: Run rate limit test
-        run: |
-          pnpm exec tsx scripts/test-rate-limit.ts
+        run: node --experimental-strip-types scripts/test-rate-limit.ts
 
-      # --------------------------------------------------
-      # Logs on failure
-      # --------------------------------------------------
-
-      - name: Show nginx logs on failure
+      - name: Show container logs on failure
         if: failure()
-        run: |
-          docker logs space-nginx
-
-      - name: Show backend logs on failure
-        if: failure()
-        run: |
-          docker logs space-server
-
-      # --------------------------------------------------
-      # Cleanup
-      # --------------------------------------------------
+        working-directory: docker/local
+        run: docker compose logs --tail=80 nginx space-server space-client
 
       - name: Shutdown containers
         if: always()
         working-directory: docker/local
-        run: |
-          docker compose down -v
+        run: docker compose down -v

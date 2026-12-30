@@ -42,7 +42,15 @@ export interface ContractQueryFilters {
   firstName?: string;
   lastName?: string;
   email?: string;
-  serviceName?: string; // Nuevo parámetro para filtrar por servicio contratado
+  serviceName?: string;
+  search?: string;
+  service?: string;
+  version?: string;
+  plan?: string;
+  addOn?: string;
+  status?: 'active' | 'inactive';
+  /** One server-side instant for both the list and count (never accepted from the caller). */
+  asOf?: Date;
   organizationId?: string;
   groupId?: string; // Nuevo parámetro para filtrar por grupo
   page?: number;

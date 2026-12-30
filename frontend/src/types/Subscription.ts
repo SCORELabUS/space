@@ -37,10 +37,12 @@ export interface UsageLevel {
 }
 
 export interface Subscription {
-  userId: string;
+  contractVersion?: string;
+  userId?: string;
   userContact: UserContact;
-  active: boolean;
-  services: ServiceSubscription[];
+  active?: boolean;
+  services?: ServiceSubscription[];
+  contractedServices?: Record<string, string>;
   subscriptionPlans?: Record<string, string>;
   subscriptionAddOns?: Record<string, Record<string, number>>;
   usageLevels?: Record<string, Record<string, UsageLevel>>;

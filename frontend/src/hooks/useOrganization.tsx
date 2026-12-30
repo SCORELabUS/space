@@ -1,11 +1,13 @@
 import { useContext } from 'react';
-import type { OrganizationContextType } from '@/contexts/OrganizationContext';
-import { OrganizationContext } from '@/contexts/OrganizationContext';
+import { OrganizationContext } from '@/contexts/organization';
+import useAuth from './useAuth';
 
-export function useOrganization(): OrganizationContextType {
+export function useOrganization() {
   const context = useContext(OrganizationContext);
-  if (!context) {
-    throw new Error('useOrganization must be used within an OrganizationProvider');
-  }
-  return context;
+  const { user } = useAuth();
+  if (!context) throw new Error('useOrganization must be used within an OrganizationProvider');
+  return {
+    ...context,
+    openOrganization: (id: string) => context.loadOrganization(user.apiKey, id),
+  };
 }

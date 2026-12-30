@@ -1,51 +1,75 @@
 import type { Pricing } from '@/types/Services';
-import { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { FiZap, FiArchive, FiMoreVertical, FiDownload, FiExternalLink } from 'react-icons/fi';
+import { useState, useEffect } from 'react';
+import { useParams, useNavigate, useSearchParams } from 'react-router';
+import { motion } from 'framer-motion';
+import {
+  FiCheckCircle,
+  FiArchive,
+  FiMoreVertical,
+  FiDownload,
+  FiExternalLink,
+  FiTrash2,
+} from 'react-icons/fi';
 import { useCustomConfirm } from '@/hooks/useCustomConfirm';
 import { deletePricingVersion, getPricingYaml } from '@/api/services/servicesApi';
 import useAuth from '@/hooks/useAuth';
 import { useOrganization } from '@/hooks/useOrganization';
 import { useCustomAlert } from '@/hooks/useCustomAlert';
-import { sphereEditorContentUrl, sphereEditorFragmentEnabled, sphereViewLink } from '@/lib/sphereUrl';
+import {
+  sphereEditorContentUrl,
+  sphereEditorFragmentEnabled,
+  sphereViewLink,
+} from '@/lib/sphereUrl';
 import { sphereOpeningPage } from '@/lib/sphereOpeningPage';
 
 interface DragDropPricingsProps {
   activePricings: Pricing[];
   archivedPricings: Pricing[];
-  onMove: (pricing: Pricing, to: 'active' | 'archived' | 'deleted', toIndex?: number) => void;
+  canEdit: boolean;
+  canDelete: boolean;
+  onMove: (pricing: Pricing, to: 'active' | 'archived' | 'deleted') => void;
 }
 
 export default function DragDropPricings({
   activePricings,
   archivedPricings,
   onMove,
+  canEdit,
+  canDelete,
 }: DragDropPricingsProps) {
   const [dragged, setDragged] = useState<null | { pricing: Pricing; from: 'active' | 'archived' }>(
     null
   );
-  const [dropTarget, setDropTarget] = useState<null | { to: 'active' | 'archived'; index: number }>(
-    null
-  );
-  const [overDelete, setOverDelete] = useState(false);
+  const [target, setTarget] = useState<string>();
   const [openMenuVersion, setOpenMenuVersion] = useState<string | null>(null);
   const [menuActionLoadingVersion, setMenuActionLoadingVersion] = useState<string | null>(null);
-  const {showConfirm, confirmElement} = useCustomConfirm();
-  const {showAlert, alertElement} = useCustomAlert();
+  const { showConfirm, confirmElement } = useCustomConfirm();
+  const { showAlert, alertElement } = useCustomAlert();
 
   const { user } = useAuth();
   const { currentOrganization } = useOrganization();
-  const serviceName = decodeURIComponent(window.location.pathname.split('/').pop() || '');
+  const navigate = useNavigate();
+  const [query] = useSearchParams();
+  const focusVersion = query.get('version');
+  useEffect(() => {
+    if (focusVersion)
+      document.querySelector('[data-version-focus="true"]')?.scrollIntoView({ block: 'center' });
+  }, [focusVersion, activePricings, archivedPricings]);
+  const { name: serviceName = '' } = useParams();
 
   function getAbsoluteUrlFromPath(path: string): string {
     if (path.startsWith('http://') || path.startsWith('https://')) {
       return path;
     }
 
-    const apiBaseUrl = (import.meta.env.VITE_SPACE_BASE_URL ?? 'http://localhost:3000/api/v1').replace(/\/+$/, '');
+    const apiBaseUrl = (
+      import.meta.env.VITE_SPACE_BASE_URL ?? 'http://localhost:3000/api/v1'
+    ).replace(/\/+$/, '');
     const apiOrigin = apiBaseUrl.replace(/\/api\/v1$/, '');
     const withoutPublicPrefix = path.startsWith('public/') ? path.replace(/^public\/+/, '') : path;
-    const normalizedPath = withoutPublicPrefix.startsWith('/') ? withoutPublicPrefix : `/${withoutPublicPrefix}`;
+    const normalizedPath = withoutPublicPrefix.startsWith('/')
+      ? withoutPublicPrefix
+      : `/${withoutPublicPrefix}`;
 
     // The API URL may be relative (/api/v1) in the release image; resolve it against this origin.
     return `${new URL(apiOrigin || '/', window.location.origin).href.replace(/\/+$/, '')}${normalizedPath}`;
@@ -68,9 +92,16 @@ export default function DragDropPricings({
 
     try {
       setMenuActionLoadingVersion(pricing.version);
-      return await getPricingYaml(user.apiKey, currentOrganization.id, serviceName, pricing.version);
-    } catch (error: any) {
-      await showAlert(error.message || 'Failed to retrieve the pricing YAML');
+      return await getPricingYaml(
+        user.apiKey,
+        currentOrganization.id,
+        serviceName,
+        pricing.version
+      );
+    } catch (error) {
+      await showAlert(
+        error instanceof Error ? error.message : 'Failed to retrieve the pricing YAML'
+      );
       return null;
     } finally {
       setMenuActionLoadingVersion(null);
@@ -191,7 +222,10 @@ export default function DragDropPricings({
     // `noopener` would make `window.open` return null, so the opener is cleared by hand.
     const tab = window.open('', '_blank');
     if (!tab) {
-      await showAlert('The browser blocked the SPHERE tab. Allow pop-ups for SPACE and try again.', 'warning');
+      await showAlert(
+        'The browser blocked the SPHERE tab. Allow pop-ups for SPACE and try again.',
+        'warning'
+      );
       return;
     }
     tab.opener = null;
@@ -206,10 +240,18 @@ export default function DragDropPricings({
     let yaml: string;
     setMenuActionLoadingVersion(pricing.version);
     try {
-      yaml = await getPricingYaml(user.apiKey, currentOrganization.id, serviceName, pricing.version);
-    } catch (error: any) {
+      yaml = await getPricingYaml(
+        user.apiKey,
+        currentOrganization.id,
+        serviceName,
+        pricing.version
+      );
+    } catch (error) {
       tab.close();
-      await showAlert(error.message || 'Failed to retrieve the pricing YAML', 'danger');
+      await showAlert(
+        error instanceof Error ? error.message : 'Failed to retrieve the pricing YAML',
+        'danger'
+      );
       return;
     } finally {
       setMenuActionLoadingVersion(null);
@@ -236,296 +278,226 @@ export default function DragDropPricings({
     tab.location.replace(content.url);
   }
 
-  function handleDragStart(e: React.DragEvent, pricing: Pricing, from: 'active' | 'archived') {
-    setDragged({ pricing, from });
-    e.dataTransfer.effectAllowed = 'move';
-    // Para Firefox
-    e.dataTransfer.setData('text/plain', pricing.version);
-  }
-  function handleDragEnd() {
-    setDragged(null);
-    setDropTarget(null);
-  }
-  function handleDragOver(e: React.DragEvent, to: 'active' | 'archived', index: number) {
-    e.preventDefault();
-    setDropTarget({ to, index });
-  }
-  function handleDrop(e: React.DragEvent, to: 'active' | 'archived', index: number) {
-    e.preventDefault();
+  async function remove(pricing: Pricing) {
     if (
-      dragged &&
-      (dragged.from !== to ||
-        dragged.pricing.version !==
-          (to === 'active' ? activePricings[index]?.version : archivedPricings[index]?.version))
-    ) {
-      onMove(dragged.pricing, to, index);
-    }
-    setDragged(null);
-    setDropTarget(null);
-  }
-  function handleListDrop(e: React.DragEvent, to: 'active' | 'archived') {
-    e.preventDefault();
-    if (dragged) {
-      onMove(dragged.pricing, to, undefined);
-    }
-    setDragged(null);
-    setDropTarget(null);
-  }
-
-  // Zona de eliminación
-  function handleDeleteDrop(e: React.DragEvent) {
-    e.preventDefault();
-    if (dragged && currentOrganization?.id) {
-      showConfirm(
-        `Are you sure you want to delete version ${dragged.pricing.version}?`,
+      !canDelete ||
+      !currentOrganization ||
+      !(await showConfirm(
+        `Delete version ${pricing.version} of ${serviceName}? This cannot be undone.`,
         'danger'
-      ).then(confirmed => {
-        if (confirmed && currentOrganization?.id) {
-          deletePricingVersion(user.apiKey, currentOrganization.id, serviceName, dragged.pricing.version)
-            .then(isDeleted => {
-              if (isDeleted) {
-                onMove(dragged.pricing, 'deleted');
-              }
-            })
-            .catch(error => {
-              showAlert(error.message || 'Failed to delete pricing version');
-            });
-        }
-        setDragged(null);
-        setOverDelete(false);
-      });
+      ))
+    )
+      return;
+    try {
+      if (
+        !(await deletePricingVersion(
+          user.apiKey,
+          currentOrganization.id,
+          serviceName,
+          pricing.version
+        ))
+      ) {
+        throw new Error('Could not delete this version.');
+      }
+      onMove(pricing, 'deleted');
+    } catch (reason) {
+      await showAlert(
+        reason instanceof Error ? reason.message : 'Failed to delete version.',
+        'danger'
+      );
     }
   }
+  function endDrag() {
+    setDragged(null);
+    setTarget(undefined);
+  }
 
-  function renderList(pricings: Pricing[], type: 'active' | 'archived') {
+  function list(pricings: Pricing[], type: 'active' | 'archived') {
+    const active = type === 'active';
+    const destination = active ? 'archived' : 'active';
     return (
-      <motion.ul
-        layout
-        className={`space-y-2 min-h-[60px] ${
-          type === 'active'
-            ? 'bg-green-50/30 border-green-100 dark:bg-green-900/30 dark:border-green-800'
-            : 'bg-gray-50/50 border-gray-200 dark:bg-gray-900/40 dark:border-gray-800'
-        } rounded-lg p-2 border relative`}
-        onDragOver={e => {
-          e.preventDefault();
-          // Calcular la posición exacta del hueco
-          const bounding = (e.currentTarget as HTMLElement).getBoundingClientRect();
-          const offsetY = e.clientY - bounding.top;
-          let index = pricings.length;
-          let accHeight = 0;
-          for (let i = 0; i < pricings.length; i++) {
-            const el = document.getElementById(`${type}-pricing-${pricings[i].version}`);
-            if (el) {
-              const elHeight = el.offsetHeight + 8; // 8px de gap
-              if (offsetY < accHeight + elHeight / 2) {
-                index = i;
-                break;
-              }
-              accHeight += elHeight;
-            }
+      <section
+        className={`panel min-h-48 transition-colors ${target === type ? 'border-[var(--brand)] bg-[var(--hover)]' : ''}`}
+        onDragOver={event => {
+          if (dragged && dragged.from !== type) {
+            event.preventDefault();
+            setTarget(type);
           }
-          setDropTarget({ to: type, index });
         }}
-        onDrop={e => handleListDrop(e, type)}
+        onDragLeave={event => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node)) setTarget(undefined);
+        }}
+        onDrop={event => {
+          event.preventDefault();
+          if (dragged && dragged.from !== type && canEdit) onMove(dragged.pricing, type);
+          endDrag();
+        }}
       >
-        {pricings.map((pricing, i) => (
-          <div key={pricing.version} className="relative">
-            {/* Hueco animado */}
-            <AnimatePresence>
-              {dropTarget && dropTarget.to === type && dropTarget.index === i && (
-                <motion.div
-                  layoutId={`drop-gap-${type}-${i}`}
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: 56, opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  transition={{ duration: 0.15 }}
-                  className="rounded border-2 border-dashed border-indigo-400 bg-indigo-100/40 my-1"
-                />
-              )}
-            </AnimatePresence>
-            <li
-              id={`${type}-pricing-${pricing.version}`}
-              draggable
-              onDragStart={e => handleDragStart(e, pricing, type)}
-              onDragEnd={handleDragEnd}
-              onDragOver={e => handleDragOver(e, type, i)}
-              onDrop={e => handleDrop(e, type, i)}
-              className={`bg-white/80 dark:bg-gray-900 rounded shadow border border-gray-200 dark:border-gray-800 px-4 py-3 flex flex-col md:flex-row md:items-center gap-2 cursor-move hover:bg-$
-                {type === 'active' ? 'green-50 dark:bg-green-900/40' : 'gray-100 dark:bg-gray-800/60'} transition $
-                {dragged && dragged.pricing.version === pricing.version ? 'opacity-40' : ''}`}
-              style={{ zIndex: dragged && dragged.pricing.version === pricing.version ? 50 : 1 }}
-            >
-              <span className="font-mono text-xs bg-gray-100 dark:bg-gray-800 rounded px-2 py-0.5 text-indigo-700 dark:text-indigo-300">
-                {pricing.version}
-              </span>
-              <span className="text-xs text-gray-500 dark:text-gray-300">{pricing.currency}</span>
-              <div className="ml-auto flex items-center gap-2">
-                <span className="text-xs text-gray-400 dark:text-gray-500">
-                  {new Date(pricing.createdAt).toLocaleDateString()}
+        <div className="panel-heading">
+          <h3 className="flex items-center gap-2">
+            {active ? <FiCheckCircle className="text-[var(--brand)]" /> : <FiArchive />}
+            {active ? 'Active' : 'Archived'}
+          </h3>
+          <span className="status-tag neutral">{pricings.length}</span>
+        </div>
+        {!pricings.length && (
+          <p className="p-8 text-center text-[var(--sub)]">No {type} versions</p>
+        )}
+        <ul>
+          {pricings.map(pricing => {
+            const open = openMenuVersion === pricing.version;
+            return (
+              <li
+                key={pricing.version}
+                data-version-focus={focusVersion === pricing.version}
+                draggable={canEdit}
+                className={`version-item flex flex-wrap items-center gap-3 border-b border-[var(--rule)] py-3 pr-3 pl-5 last:border-0 ${canEdit ? 'cursor-grab' : ''} ${dragged?.pricing === pricing ? 'opacity-50' : ''}`}
+                onDragStart={event => {
+                  if (!canEdit) return;
+                  setOpenMenuVersion(null);
+                  setDragged({ pricing, from: type });
+                  event.dataTransfer.effectAllowed = 'move';
+                  event.dataTransfer.setData('text/plain', pricing.version);
+                }}
+                onDragEnd={endDrag}
+              >
+                <span className="flex-1 break-all font-mono text-[13px] font-semibold">
+                  v{pricing.version}
+                </span>
+                <span className="text-[13px] text-[var(--sub)]">{pricing.currency}</span>
+                <span className="text-[13px] text-[var(--sub)]">
+                  {new Date(pricing.createdAt).toLocaleDateString('en-GB', {
+                    day: 'numeric',
+                    month: 'short',
+                    year: 'numeric',
+                    timeZone: 'UTC',
+                  })}
                 </span>
                 <div
                   className="relative"
-                  tabIndex={0}
                   onBlur={e => {
-                    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                    if (!e.currentTarget.contains(e.relatedTarget)) setOpenMenuVersion(null);
+                  }}
+                  onKeyDown={e => {
+                    if (open && e.key === 'Escape') {
                       setOpenMenuVersion(null);
+                      e.currentTarget.querySelector('button')?.focus();
                     }
                   }}
                 >
                   <button
-                    type="button"
-                    draggable={false}
+                    className="icon-button cursor-pointer"
                     aria-label={`Pricing ${pricing.version} options`}
-                    className="cursor-pointer p-1.5 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-300"
-                    onMouseDown={e => {
-                      e.stopPropagation();
-                    }}
-                    onClick={e => {
-                      e.stopPropagation();
-                      setOpenMenuVersion(current =>
-                        current === pricing.version ? null : pricing.version
-                      );
-                    }}
+                    aria-expanded={open}
+                    disabled={menuActionLoadingVersion === pricing.version}
+                    onClick={() => setOpenMenuVersion(open ? null : pricing.version)}
                   >
-                    <FiMoreVertical size={14} />
+                    <FiMoreVertical />
                   </button>
 
-                  <AnimatePresence>
-                    {openMenuVersion === pricing.version && (
-                      <motion.div
-                        initial={{ opacity: 0, y: -6 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -6 }}
-                        transition={{ duration: 0.12 }}
-                        className="absolute right-0 mt-1 w-44 bg-white dark:bg-gray-900 rounded-lg border border-gray-100 dark:border-gray-700 shadow-lg z-50"
-                        onMouseDown={e => e.stopPropagation()}
-                        onClick={e => e.stopPropagation()}
+                  {open && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -5 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.13 }}
+                      className="panel version-actions absolute right-0 z-30 w-52 p-1 shadow-xl"
+                      onClick={() => setOpenMenuVersion(null)}
+                    >
+                      <button
+                        className="cursor-pointer"
+                        onClick={() =>
+                          navigate(
+                            '/organizations/' +
+                              currentOrganization?.id +
+                              '/contracts/dashboard?' +
+                              new URLSearchParams({
+                                service: serviceName,
+                                version: pricing.version,
+                              })
+                          )
+                        }
                       >
+                        <FiExternalLink />
+                        View contracts
+                      </button>
+                      <button className="cursor-pointer" onClick={() => handleViewYaml(pricing)}>
+                        <FiExternalLink />
+                        View YAML
+                      </button>
+                      <button
+                        className="cursor-pointer"
+                        onClick={() => handleDownloadYaml(pricing)}
+                      >
+                        <FiDownload />
+                        Download YAML
+                      </button>
+                      {sphereLink(pricing) && (
                         <button
-                          type="button"
-                          disabled={menuActionLoadingVersion === pricing.version}
-                          className="cursor-pointer w-full px-3 py-2 text-left text-xs text-indigo-700 dark:text-indigo-300 hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center gap-2 disabled:opacity-60"
-                          onClick={() => {
-                            setOpenMenuVersion(null);
-                            void handleViewYaml(pricing);
-                          }}
+                          className="cursor-pointer"
+                          onClick={() => handleOpenInSphere(pricing)}
                         >
-                          <FiExternalLink size={13} /> View YAML
+                          <FiExternalLink />
+                          View in SPHERE
                         </button>
+                      )}
+                      {canEdit && (
                         <button
-                          type="button"
-                          disabled={menuActionLoadingVersion === pricing.version}
-                          className="cursor-pointer w-full px-3 py-2 text-left text-xs text-indigo-700 dark:text-indigo-300 hover:bg-gray-100 dark:hover:bg-gray-800 border-t border-gray-100 dark:border-gray-700 flex items-center gap-2 disabled:opacity-60"
-                          onClick={() => {
-                            setOpenMenuVersion(null);
-                            void handleDownloadYaml(pricing);
-                          }}
+                          className="cursor-pointer"
+                          onClick={() => onMove(pricing, destination)}
                         >
-                          <FiDownload size={13} /> Download YAML
+                          {active ? (
+                            <>
+                              <FiArchive />
+                              Archive
+                            </>
+                          ) : (
+                            <>
+                              <FiCheckCircle />
+                              Activate
+                            </>
+                          )}
                         </button>
-                        {sphereLink(pricing) && (
-                          <button
-                            type="button"
-                            disabled={menuActionLoadingVersion === pricing.version}
-                            className="cursor-pointer w-full px-3 py-2 text-left text-xs text-indigo-700 dark:text-indigo-300 hover:bg-gray-100 dark:hover:bg-gray-800 border-t border-gray-100 dark:border-gray-700 flex items-center gap-2 disabled:opacity-60"
-                            onClick={() => {
-                              setOpenMenuVersion(null);
-                              void handleOpenInSphere(pricing);
-                            }}
-                          >
-                            <FiExternalLink size={13} /> View in SPHERE
-                          </button>
-                        )}
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
+                      )}
+                      {canDelete && (
+                        <button
+                          className="cursor-pointer text-[var(--red)]"
+                          onClick={() => remove(pricing)}
+                        >
+                          <FiTrash2 />
+                          Delete version
+                        </button>
+                      )}
+                    </motion.div>
+                  )}
                 </div>
-              </div>
-            </li>
-          </div>
-        ))}
-        {/* Hueco al final de la lista */}
-        <AnimatePresence>
-          {dropTarget && dropTarget.to === type && dropTarget.index === pricings.length && (
-            <motion.div
-              layoutId={`drop-gap-${type}-end`}
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 56, opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.15 }}
-              className="rounded border-2 border-dashed border-indigo-400 bg-indigo-100/40 my-1"
-            />
-          )}
-        </AnimatePresence>
-      </motion.ul>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
     );
   }
-
   return (
-    <div className="flex flex-col md:flex-row gap-6 relative">
-      <div className="flex-1">
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase text-gray-500 mb-1 mt-2">
-          <span className="text-green-500">
-            <FiZap size={18} />
-          </span>{' '}
-          Active pricings
+    <div className="grid gap-5 md:grid-cols-2">
+      {list(activePricings, 'active')}
+      {list(archivedPricings, 'archived')}
+      {dragged && canDelete && (
+        <div
+          className={`fixed inset-x-0 bottom-0 z-40 flex h-20 items-center justify-center gap-2 bg-red-800 text-white ${target === 'trash' ? 'opacity-100' : 'opacity-90'}`}
+          onDragOver={e => {
+            e.preventDefault();
+            setTarget('trash');
+          }}
+          onDragLeave={() => setTarget(undefined)}
+          onDrop={e => {
+            e.preventDefault();
+            void remove(dragged.pricing);
+            endDrag();
+          }}
+        >
+          <FiTrash2 />
+          Drop here to delete version
         </div>
-        {renderList(activePricings, 'active')}
-      </div>
-      <div className="flex-1">
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase text-gray-500 mb-1 mt-2">
-          <span className="text-gray-400">
-            <FiArchive size={18} />
-          </span>{' '}
-          Archived pricings
-        </div>
-        {renderList(archivedPricings, 'archived')}
-      </div>
-      {/* Drag preview: la tarjeta real sigue el cursor */}
-      <AnimatePresence>
-        {dragged && (
-          <motion.div
-            layoutId="dragged-card"
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1, x: 0, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            className="fixed pointer-events-none z-50"
-            style={{ left: 0, top: 0, transform: `translate(-9999px, -9999px)` }}
-          >
-            {/* No se puede seguir el cursor nativamente con HTML5 DnD, pero se puede simular con libs externas si se desea */}
-          </motion.div>
-        )}
-      </AnimatePresence>
-      {/* Zona de eliminación en la parte inferior */}
-      {user.role.toLowerCase() === 'admin' && (
-        <AnimatePresence>
-          {dragged && (
-            <motion.div
-              initial={{ y: 100, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: 100, opacity: 0 }}
-              transition={{ type: 'spring', duration: 0.3 }}
-              className={`fixed left-0 right-0 bottom-0 z-40 flex items-center justify-center h-24 ${
-                overDelete ? 'bg-red-600/90' : 'bg-red-500/80'
-              } text-white font-bold text-lg select-none`}
-              onDragOver={e => {
-                e.preventDefault();
-                setOverDelete(true);
-              }}
-              onDragEnter={e => {
-                e.preventDefault();
-                setOverDelete(true);
-              }}
-              onDragLeave={e => {
-                e.preventDefault();
-                setOverDelete(false);
-              }}
-              onDrop={handleDeleteDrop}
-            >
-              Drop here to <span className="ml-2">delete version</span>
-            </motion.div>
-          )}
-        </AnimatePresence>
       )}
       {confirmElement}
       {alertElement}

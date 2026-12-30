@@ -1,13 +1,14 @@
 import { createHash } from 'node:crypto';
 import RepositoryBase from '../RepositoryBase';
 import ContractMongoose from './models/ContractMongoose';
-import { ContractToCreate, LeanContract } from '../../types/models/Contract';
+import { ContractQueryFilters, ContractToCreate, LeanContract } from '../../types/models/Contract';
 import { toPlainObject } from '../../utils/mongoose';
+import { escapeVersion } from '../../utils/helpers';
+import { novationFields } from '../../utils/contracts/novation';
 import { contractVersionGuard } from '../../utils/contracts/version';
 
 /** Escape a string for use as a literal inside a regular expression. */
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-import { novationFields } from '../../utils/contracts/novation';
 
 type ContractMatchPipeline = {
   pipeline: any[];
@@ -38,6 +39,64 @@ export const SERVICE_MAPS = ['contractedServices', 'subscriptionPlans', 'subscri
 /** Duplicate key error of the unique index { organizationId, userContact.userId }. */
 const isDuplicateKey = (error: any): boolean => error?.code === 11000;
 
+// Use key sets instead of interpolating caller-supplied service names into MongoDB
+// paths. A plan of one service and an add-on of another must not match together.
+function matchingServiceKeys(map: string, condition: object) {
+  return {
+    $map: {
+      input: { $filter: { input: { $objectToArray: { $ifNull: [map, {}] } }, as: 'entry', cond: condition } },
+      as: 'entry',
+      in: '$$entry.k',
+    },
+  };
+}
+
+function listConditions({ search, service, version, plan, addOn, status, asOf = new Date() }: ContractQueryFilters) {
+  const conditions: object[] = [];
+  const literal = (text: string) => new RegExp(escapeRegex(text), 'i');
+
+  if (search) {
+    const regex = literal(search);
+    const fullName = {
+      $concat: [{ $ifNull: ['$userContact.firstName', ''] }, ' ', { $ifNull: ['$userContact.lastName', ''] }],
+    };
+    conditions.push({
+      $or: [
+        { 'userContact.username': regex },
+        { 'userContact.email': regex },
+        { 'userContact.userId': regex },
+        { $expr: { $regexMatch: { input: fullName, regex } } },
+      ],
+    });
+  }
+
+  if (status) {
+    const active = { 'billingPeriod.startDate': { $lte: asOf }, 'billingPeriod.endDate': { $gte: asOf } };
+    conditions.push(status === 'active' ? active : { $nor: [active] });
+  }
+
+  if (service || version || plan || addOn) {
+    const tests: object[] = [];
+    if (service) tests.push({ $eq: ['$$entry.k', { $literal: service.toLowerCase() }] });
+    if (version) tests.push({ $eq: ['$$entry.v', { $literal: escapeVersion(version) }] });
+    const sets = [matchingServiceKeys('$contractedServices', tests.length ? { $and: tests } : { $literal: true })];
+    if (plan) {
+      sets.push(matchingServiceKeys('$subscriptionPlans', {
+        $regexMatch: { input: { $ifNull: ['$$entry.v', ''] }, regex: literal(plan) },
+      }));
+    }
+    if (addOn) {
+      const matchingAddOns = matchingServiceKeys('$$entry.v', {
+        $regexMatch: { input: '$$entry.k', regex: literal(addOn) },
+      });
+      sets.push(matchingServiceKeys('$subscriptionAddOns', { $gt: [{ $size: matchingAddOns }, 0] }));
+    }
+    const matches = sets.length === 1 ? sets[0] : { $setIntersection: sets };
+    conditions.push({ $expr: { $gt: [{ $size: matches }, 0] } });
+  }
+  return conditions;
+}
+
 const buildMatchPipeline = (queryFilters: any): ContractMatchPipeline => {
   const {
     username,
@@ -54,7 +113,7 @@ const buildMatchPipeline = (queryFilters: any): ContractMatchPipeline => {
     groupId,
   } = queryFilters || {};
 
-  const matchConditions: any[] = [];
+  const matchConditions: any[] = listConditions(queryFilters ?? {});
 
   if (username) {
     matchConditions.push({ 'userContact.username': { $regex: username, $options: 'i' } });
@@ -170,11 +229,13 @@ class ContractRepository extends RepositoryBase {
     pipeline.push({
       $sort: {
         [`userContact.${sort ?? 'username'}`]: order === 'asc' ? 1 : -1,
+        _id: 1, // Stable pages when contacts share a display name.
       },
     });
 
-    pipeline.push({ $skip: offset === 0 ? (page - 1) * limit : offset });
-    pipeline.push({ $limit: Math.min(limit, 100) });
+    const pageSize = Math.min(limit, 100);
+    pipeline.push({ $skip: offset === 0 ? (page - 1) * pageSize : offset });
+    pipeline.push({ $limit: pageSize });
     pipeline.push({ $unset: ['serviceRelocationOperationId', 'usageRevertReceipts', 'usageConsumptionReceipts', 'idempotencyReceipt'] });
 
     const contracts = await ContractMongoose.aggregate(pipeline);

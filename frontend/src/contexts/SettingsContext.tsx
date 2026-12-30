@@ -1,11 +1,5 @@
-import { createContext, useContext, useEffect, useState, useMemo } from 'react';
-
-interface SettingsContextType {
-  darkMode: boolean;
-  setDarkMode: (value: boolean) => void;
-}
-
-const SettingsContext = createContext<SettingsContextType | undefined>(undefined);
+import { useEffect, useState, useMemo } from 'react';
+import { SettingsContext } from './settings';
 
 export function SettingsProvider({ children }: { children: React.ReactNode }) {
   // Initialize dark mode: prefer explicit user setting in localStorage; otherwise use system preference
@@ -56,10 +50,4 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       {children}
     </SettingsContext.Provider>
   );
-}
-
-export function useSettings() {
-  const ctx = useContext(SettingsContext);
-  if (!ctx) throw new Error('useSettings must be used within a SettingsProvider');
-  return ctx;
 }

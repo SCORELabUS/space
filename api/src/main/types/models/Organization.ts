@@ -3,6 +3,8 @@ import { OrganizationApiKeyRole } from "../../types/permissions";
 export interface LeanOrganization {
   id?: string;
   name: string;
+  icon?: number | null;
+  logo?: string | null;
   owner: string;
   ownerAlias?: string;
   default?: boolean;
