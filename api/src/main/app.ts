@@ -1,4 +1,6 @@
 import mongoose from 'mongoose';
+import { authProvider, identityConfig } from './services/identity/config';
+import { migrateScoretechIdentity } from './migrations/20261111000000-scoretech-identity';
 import { migrateSphereIdentity } from './migrations/20261103000000-sphere-identity';
 import * as dotenv from 'dotenv';
 import { existsSync } from 'node:fs';
@@ -16,6 +18,7 @@ import routes from './routes/index';
 import { seedDefaultAdmin } from './database/seeders/common/userSeeder';
 import { initializeIdempotencyJournal } from './database/migrations/idempotencyJournal';
 import { initializeUsageConsumptionRecords } from './database/migrations/usageConsumptionRecords';
+import { initializeOrganizationActivity } from './database/migrations/organizationActivity';
 import { initializeServiceRelocationJournal } from './database/migrations/serviceRelocationJournal';
 import { runContractUserIdMigration } from './database/migrations/contractUserIdPerOrganization';
 import { initPricingTokenKeys } from './utils/pricingTokenKeys';
@@ -36,6 +39,7 @@ const initializeApp = async (seedDatabase: boolean = true) => {
   if (existsSync(workspaceEnv)) dotenv.config({ path: workspaceEnv });
   dotenv.config();
   // Before anything else: a server that cannot sign verifiable pricing tokens must not start.
+  if (authProvider() === 'scoretech') identityConfig();
   await initPricingTokenKeys();
   const app: Application = express();
   loadGlobalMiddlewares(app);
@@ -75,7 +79,7 @@ const initializeServer = async (
 
   // Using a promise to ensure the server is started before returning it
   const server: Server = await new Promise((resolve, reject) => {
-    const server = app.listen(port, (err?: Error) => {
+    const server = app.listen({ port, host: process.env.SERVER_BIND_ADDRESS || undefined }, (err?: Error) => {
       if (err) return reject(err);
       resolve(server);
     });
@@ -86,6 +90,8 @@ const initializeServer = async (
   // Inicializar el servicio de eventos con el servidor HTTP
   await container.resolve('eventService').initialize(server);
   container.resolve('sphereSyncService').start();
+  const activity = container.resolve('organizationActivityService');
+  activity.start();
   let shuttingDown = false;
   const shutdown = async () => {
     if (shuttingDown) return;
@@ -94,6 +100,9 @@ const initializeServer = async (
     await container.resolve('sphereSyncService').stop();
     await container.resolve('eventService').close();
     await closed;
+    await activity.stop();
+    await container.resolve('operationsService').drain();
+    await container.resolve('analyticsService').drain();
     await container.resolve('cacheService').close();
     await mongoose.disconnect();
   };
@@ -103,6 +112,7 @@ const initializeServer = async (
   server.on('close', () => {
     process.off('SIGTERM', onSignal);
     process.off('SIGINT', onSignal);
+    void activity.stop();
     void container.resolve('sphereSyncService').stop();
   });
 
@@ -132,11 +142,15 @@ const initializeDatabase = async (seedDatabaseFlag: boolean = true) => {
       case 'mongoDB':
         connection = await initMongoose();
         await migrateSphereIdentity();
+        await migrateScoretechIdentity();
         // Idempotent; see the migration for what it changes.
         await runContractUserIdMigration();
         await initializeServiceRelocationJournal();
         await initializeUsageConsumptionRecords();
         await initializeIdempotencyJournal();
+        await initializeOrganizationActivity().catch(() => {
+          console.warn('Organization activity indexes could not be initialized.');
+        });
         if (['development'].includes(process.env.ENVIRONMENT ?? '')) {
           if (seedDatabaseFlag && process.env.SEED_ON_STARTUP === 'true') {
             await seedDatabase();
@@ -158,6 +172,9 @@ const initializeDatabase = async (seedDatabaseFlag: boolean = true) => {
 };
 
 const disconnectDatabase = async () => {
+  await container.resolve('organizationActivityService').stop();
+  await container.resolve('operationsService').drain();
+  await container.resolve('analyticsService').drain();
   await container.resolve('sphereSyncService').stop();
   await container.resolve('eventService').close();
   await container.resolve('cacheService').close();

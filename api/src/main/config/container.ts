@@ -1,3 +1,6 @@
+import OperationsRepository from '../repositories/mongoose/OperationsRepository';
+import OperationsService from '../services/OperationsService';
+import { ScoretechIdentityService } from '../services/identity/ScoretechIdentityService';
 import SphereAuthService from '../services/SphereAuthService';
 import ServiceRelocationRepository from '../repositories/mongoose/ServiceRelocationRepository';
 import SphereSyncRepository from '../repositories/mongoose/SphereSyncRepository';
@@ -26,6 +29,8 @@ import FeatureEvaluationService from "../services/FeatureEvaluationService";
 import EventService from "../services/EventService";
 import AnalyticsService from "../services/AnalyticsService";
 import OrganizationService from "../services/OrganizationService";
+import OrganizationActivityService from '../services/OrganizationActivityService';
+import OrganizationActivityRepository from '../repositories/mongoose/OrganizationActivityRepository';
 
 dotenv.config();
 
@@ -54,9 +59,14 @@ function initContainer(databaseType: string): AwilixContainer {
     idempotencyContractRepository: asClass(IdempotencyContractRepository).singleton(),
     organizationRepository: asValue(organizationRepository),
     analyticsRepository: asValue(analyticsRepository),
+    organizationActivityRepository: asClass(OrganizationActivityRepository).singleton(),
+    operationsService: asClass(OperationsService).singleton(),
+    operationsRepository: asClass(OperationsRepository).singleton(),
+    organizationActivityService: asClass(OrganizationActivityService).singleton(),
     usageConsumptionRepository: asValue(usageConsumptionRepository),
     idempotencyKeyRepository: asValue(idempotencyKeyRepository),
     userService: asClass(UserService).singleton(),
+    scoretechIdentityService: asClass(ScoretechIdentityService).singleton(),
     sphereAuthService: asClass(SphereAuthService).singleton(),
     serviceRelocationRepository: asClass(ServiceRelocationRepository).singleton(),
     sphereSyncRepository: asClass(SphereSyncRepository).singleton(),

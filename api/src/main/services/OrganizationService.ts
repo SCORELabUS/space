@@ -1,3 +1,4 @@
+import { organizationLogo } from './organizationLogo';
 import container from '../config/container';
 import { OrganizationApiKeyRole } from '../types/permissions';
 import OrganizationRepository from '../repositories/mongoose/OrganizationRepository';
@@ -11,6 +12,7 @@ import { generateOrganizationApiKey } from '../utils/users/helpers';
 import UserRepository from '../repositories/mongoose/UserRepository';
 import { validateOrganizationData } from './validation/OrganizationServiceValidations';
 import ServiceService from './ServiceService';
+import { authProvider } from './identity/config';
 
 class OrganizationService {
   private organizationRepository: OrganizationRepository;
@@ -26,6 +28,17 @@ class OrganizationService {
   async find(filters: OrganizationFilter, limit?: number, offset?: number): Promise<LeanOrganization[]> {
     const organizations = await this.organizationRepository.find(filters, limit, offset);
     return organizations;
+  }
+
+  async withIdentityAliases(organizations: LeanOrganization[]): Promise<LeanOrganization[]> {
+    if (!organizations.length || authProvider() !== 'scoretech') return organizations;
+    const usernames = [...new Set(organizations.flatMap(org => [org.owner, ...org.members.map(member => member.username)]))];
+    const aliases = await this.userRepository.findIdentityAliases(usernames);
+    return organizations.map(org => ({
+      ...org,
+      ownerAlias: aliases.get(org.owner),
+      members: org.members.map(member => ({ ...member, identityAlias: aliases.get(member.username) })),
+    }));
   }
 
   async count(filters: OrganizationFilter): Promise<number> {
@@ -379,7 +392,12 @@ class OrganizationService {
         organization.default = updateData.default;
       }
 
-      await this.organizationRepository.update(organizationId, updateData);
+      const changes = Object.fromEntries(Object.entries(updateData).filter(([field]) =>
+        ['name', 'owner', 'default', 'icon'].includes(field)));
+      if ('logoPixels' in updateData) changes.logo = organizationLogo(updateData.logoPixels);
+      else if ('icon' in changes && organization.logo) changes.logo = null;
+      if ('logo' in changes && Object.keys(changes).length === 1 && changes.logo === (organization.logo ?? null)) return;
+      await this.organizationRepository.update(organizationId, changes);
     } finally {
       await container.resolve('eventService').revalidateContractConnections();
     }

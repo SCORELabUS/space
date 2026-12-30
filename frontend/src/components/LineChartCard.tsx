@@ -1,74 +1,109 @@
-import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
-import { motion } from 'framer-motion';
+import { useId } from 'react';
+import {
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+  CartesianGrid,
+} from 'recharts';
 
-interface LineChartCardProps {
+const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
+
+export default function LineChartCard({
+  title,
+  labels,
+  data,
+  loading,
+}: {
   title: string;
   labels: string[];
   data: number[];
-  color?: string;
-  loading?: boolean;
-}
-
-// Convierte los datos en el formato que espera Recharts
-function buildChartData(labels: string[], data: number[]) {
-  return labels.map((label, i) => ({ label, value: data[i] ?? 0 }));
-}
-
-// Formatea números grandes: 1.2k, 3.4M, 5.6B, etc.
-function formatNumberShort(n: number): string {
-  if (n === null || n === undefined) return '';
-  if (Math.abs(n) >= 1e12) return (n / 1e12).toFixed(n % 1e12 === 0 ? 0 : 1) + ' T';
-  if (Math.abs(n) >= 1e9) return (n / 1e9).toFixed(n % 1e9 === 0 ? 0 : 1) + ' B';
-  if (Math.abs(n) >= 1e6) return (n / 1e6).toFixed(n % 1e6 === 0 ? 0 : 1) + ' M';
-  if (Math.abs(n) >= 1e3) return (n / 1e3).toFixed(n % 1e3 === 0 ? 0 : 1) + ' K';
-  return n.toString();
-}
-
-export default function LineChartCard({ title, labels, data, color = 'indigo', loading }: LineChartCardProps) {
-  const chartData = buildChartData(labels, data);
-  const lineColor = color === 'indigo' ? '#6366f1' : '#3b82f6';
-
+  loading: boolean;
+}) {
+  const id = useId();
+  const entries = labels.map((label, i) => ({ label, value: data[i] }));
+  const available = entries.length > 0 && entries.every(item => Number.isFinite(item.value));
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 30 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.7 }}
-      className="flex flex-col bg-white/90 dark:bg-gray-900/90 rounded-2xl shadow-xl p-6 w-full h-full min-h-[260px] border border-gray-100 dark:border-gray-700"
-    >
-      <div className="text-xs text-gray-500 dark:text-gray-300 font-semibold uppercase tracking-wide mb-2">{title}</div>
-      <div className="flex-1 flex items-center w-full h-full min-h-[180px]">
-        {loading ? (
-          <div className="w-full h-[180px] bg-gray-100 dark:bg-gray-800 animate-pulse rounded-xl" />
-        ) : (
-          <ResponsiveContainer width="100%" height={250}>
-            <LineChart data={chartData} margin={{ top: 16, right: 16, left: 0, bottom: 8 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
-              <XAxis dataKey="label" tick={{ fontSize: 12, fill: '#9ca3af' }} axisLine={false} tickLine={false} />
-              <YAxis
-                tick={{ fontSize: 12, fill: '#9ca3af' }}
-                axisLine={false}
-                tickLine={false}
-                width={40} // Asegura espacio para 4 caracteres
-                tickFormatter={formatNumberShort}
-              />
-              <Tooltip
-                contentStyle={{ borderRadius: 12, background: '#fff', border: '1px solid #e5e7eb', fontSize: 13 }}
-                formatter={(value: number) => formatNumberShort(value as number)}
-              />
-              <Line
-                type="monotone"
-                dataKey="value"
-                stroke={lineColor}
-                strokeWidth={3}
-                dot={{ r: 5, fill: lineColor }}
-                activeDot={{ r: 7, fill: lineColor, stroke: '#fff', strokeWidth: 2 }}
-                isAnimationActive={true}
-                animationDuration={1100}
-              />
-            </LineChart>
-          </ResponsiveContainer>
-        )}
-      </div>
-    </motion.div>
+    <section className="panel min-w-0 p-5">
+      <h2>{title}</h2>
+      {loading && !available ? (
+        <p className="mt-4 text-(--sub)" role="status">
+          Loading activity…
+        </p>
+      ) : !available ? (
+        <p className="mt-4 text-(--sub)" role="alert">
+          Activity is unavailable. Refresh to try again.
+        </p>
+      ) : (
+        <>
+          <p className="mt-2 mb-5 text-3xl font-semibold tracking-tight">
+            {data.reduce((a, b) => a + b, 0).toLocaleString('en')}
+          </p>
+          <div aria-hidden="true" className="h-[220px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={entries} margin={{ top: 8, right: 18, left: 0, bottom: 0 }}>
+                <defs>
+                  <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stopColor="var(--plot)" stopOpacity={0.2} />
+                    <stop offset="1" stopColor="var(--plot)" stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 4" stroke="var(--edge)" vertical={false} />
+                <XAxis
+                  dataKey="label"
+                  tickFormatter={label => label.slice(0, 3)}
+                  tick={{ fontSize: 12, fill: 'var(--sub)' }}
+                  tickLine={false}
+                  axisLine={false}
+                />
+                <YAxis
+                  tick={{ fontSize: 12, fill: 'var(--sub)' }}
+                  tickFormatter={compact.format}
+                  allowDecimals={false}
+                  tickLine={false}
+                  axisLine={false}
+                  width={43}
+                />
+                <Tooltip
+                  contentStyle={{
+                    borderRadius: 8,
+                    background: 'var(--sheet)',
+                    border: '1px solid var(--edge)',
+                  }}
+                  itemStyle={{ color: 'var(--ink)' }}
+                  formatter={value => Number(value).toLocaleString('en')}
+                  isAnimationActive={false}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="value"
+                  name={title}
+                  stroke="var(--plot)"
+                  strokeWidth={2.3}
+                  fill={`url(#${id})`}
+                  dot={{ r: 3, fill: 'var(--sheet)' }}
+                  isAnimationActive={false}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+          <details className="mt-3 border-t border-(--edge)">
+            <summary className="cursor-pointer py-3 font-semibold text-(--brand)">
+              View daily totals
+            </summary>
+            <dl>
+              {entries.map(({ label, value }, i) => (
+                <div key={i} className="flex justify-between border-t border-(--rule) py-2">
+                  <dt>{label}</dt>
+                  <dd>{value.toLocaleString('en')}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+        </>
+      )}
+    </section>
   );
 }

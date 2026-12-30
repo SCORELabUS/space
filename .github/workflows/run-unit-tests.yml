@@ -5,77 +5,87 @@ on:
       - 'develop'
       - 'main'
 
-# A pull request opened from a fork does not receive the `testing` environment's
-# secrets or variables, so every `vars.*` and `secrets.*` below resolves to an
-# empty string on those runs. The `|| '...'` fallbacks keep the job
-# self-sufficient; where the environment is available, its values still win.
-#
-# The fallbacks are not arbitrary. MONGO_URI is hard-coded, so the container the
-# suite talks to has to listen on 27017 and hold `space_testing_db` for the
-# tests to connect at all - the two variables cannot hold anything else without
-# breaking the run. JWT_SECRET and JWT_SALT are only a key and a pbkdf2 salt for
-# tokens minted and verified inside the same run, so any non-empty pair works.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Test
     runs-on: ubuntu-latest
     environment: testing
+    services:
+      mongodb:
+        image: mongo:7.0.16
+        ports: ["${{ vars.CI_MONGO_PORT || '27017' }}:27017"]
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1}).ok'"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7.4.2
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Use Node.js
-        uses: actions/setup-node@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: '20.x'
-
-      - name: Make envfile
-        uses: SpicyPizza/create-envfile@v2.0
+          persist-credentials: false
+      - name: Verify standalone Dockerfiles match the shared Compose stages
+        run: |
+          for package in api frontend; do
+            for mode in local production; do
+              sed '/^# Release only/,$d' "$package/docker/release/Dockerfile" | diff -u - "$package/docker/$mode/Dockerfile"
+            done
+          done
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          envkey_ENVIRONMENT: "testing"
-          envkey_DATABASE_NAME: ${{ vars.CI_MONGO_INITDB_DATABASE || 'space_testing_db' }}
-          envkey_MONGO_URI: mongodb://localhost:27017/space_testing_db?authSource=space_testing_db
-          envkey_ADMIN_USER: "admin"
-          envkey_ADMIN_PASSWORD: "4dm1n"
-          envkey_REDIS_URL: "redis://localhost:6379"
-          envkey_JWT_SECRET: ${{ secrets.CI_JWT_SECRET || 'ci_test_secret' }}
-          envkey_JWT_EXPIRATION: "1h"
-          envkey_JWT_SALT: ${{ secrets.CI_JWT_SALT || 'ci_test_salt' }}
-          
-          directory: .
-          file_name: api/.env
-          fail_on_empty: false
-          sort_keys: false
-
-      - name: Start MongoDBs
-        uses: supercharge/mongodb-github-action@1.10.0
-        with:
-          mongodb-version: '7.0.16'
-          mongodb-db: ${{ vars.CI_MONGO_INITDB_DATABASE || 'space_testing_db' }}
-          mongodb-port: ${{ vars.CI_MONGO_PORT || '27017' }}
-
-      - name: Start Redis
-        uses: shogo82148/actions-setup-redis@v1
-        with:
-          redis-version: '7.x'
-
+          node-version: '22.24.0'
       - name: Install pnpm
-        run: npm install -g pnpm@9.15.9
+        run: npm install -g pnpm@10.9.0 --no-audit --no-fund
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/pnpm-store
+          key: ${{ runner.os }}-${{ runner.arch }}-pnpm-10.9.0-${{ hashFiles('api/pnpm-lock.yaml', 'frontend/pnpm-lock.yaml') }}
+      - name: Install API dependencies
+        working-directory: api
+        run: pnpm install --frozen-lockfile --store-dir="${{ runner.temp }}/pnpm-store"
+      - name: Install client dependencies
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile --store-dir="${{ runner.temp }}/pnpm-store"
 
-      - name: Install dependencies
-        run: pnpm i
+      # Forks have no access to the testing environment's variables or secrets.
+      # Use the runner's private service containers and test-only keys on those runs.
+      - name: Run API tests
+        working-directory: api
+        env:
+          ENVIRONMENT: testing
+          DATABASE_TECHNOLOGY: mongoDB
+          DATABASE_NAME: ${{ vars.CI_MONGO_INITDB_DATABASE || 'space_testing_db' }}
+          MONGO_URI: mongodb://127.0.0.1:${{ vars.CI_MONGO_PORT || '27017' }}/${{ vars.CI_MONGO_INITDB_DATABASE || 'space_testing_db' }}
+          ADMIN_USER: admin
+          ADMIN_PASSWORD: 4dm1n
+          REDIS_URL: redis://127.0.0.1:6379
+          JWT_SECRET: ${{ secrets.CI_JWT_SECRET || 'ci_test_secret' }}
+          JWT_EXPIRATION: 1h
+          JWT_SALT: ${{ secrets.CI_JWT_SALT || 'ci_test_salt' }}
+        run: pnpm run test
 
-      - name: Run tests
+      - name: Run client tests
+        working-directory: frontend
         run: pnpm run test
 
       - name: Set up .NET for pricing-token interoperability example
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: '8.0.x'
 
       - name: Verify pricing tokens from .NET without a SPACE SDK
         run: |
-          pnpm --dir api exec tsx src/test/utils/pricingTokenInteropFixtures.ts /tmp/space-token-fixtures.json
+          (cd api && pnpm exec tsx src/test/utils/pricingTokenInteropFixtures.ts /tmp/space-token-fixtures.json)
           dotnet run --project docs/examples/pricing-token-dotnet -- --self-test /tmp/space-token-fixtures.json
 
   identity:
@@ -105,13 +115,21 @@ jobs:
           --health-cmd "redis-cli ping"
           --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: '22.x'
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.24.0'
       - name: Install pnpm
-        run: npm install -g pnpm@10.9.0
+        run: npm install -g pnpm@10.9.0 --no-audit --no-fund
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/pnpm-store
+          key: ${{ runner.os }}-${{ runner.arch }}-pnpm-10.9.0-${{ hashFiles('api/pnpm-lock.yaml') }}
       - name: Install API dependencies
-        run: pnpm --dir api install --frozen-lockfile
+        working-directory: api
+        run: pnpm install --frozen-lockfile --store-dir="${{ runner.temp }}/pnpm-store"
       - name: Test isolated SPHERE identity persistence
-        run: pnpm --dir api run test:identity
+        working-directory: api
+        run: pnpm run test:identity

@@ -1,6 +1,6 @@
 import axios from '@/lib/axios';
 import type { Pricing, RetrievedService, Service } from '@/types/Services';
-import { isAfter } from 'date-fns';
+import { archiveFallback } from '@/lib/workspace';
 
 const DEFAULT_TIMEOUT = 5000;
 
@@ -13,49 +13,91 @@ export interface NewContractsPricing {
   yamlUrl: string;
 }
 
-export async function getService(apiKey: string, organizationId: string, serviceName: string, signal?: AbortSignal): Promise<RetrievedService> {
-  return (await axios.get(servicePath(organizationId, serviceName), {
-    headers: { 'x-api-key': apiKey }, timeout: DEFAULT_TIMEOUT, signal,
-  })).data;
-}
-
-export async function getNewContractsPricing(apiKey: string, organizationId: string, serviceName: string, signal?: AbortSignal): Promise<NewContractsPricing> {
-  return (await axios.get(`${servicePath(organizationId, serviceName)}/pricings/new-contracts`, {
-    headers: { 'x-api-key': apiKey }, timeout: DEFAULT_TIMEOUT, signal,
-  })).data;
-}
-
-export async function setDefaultVersion(apiKey: string, organizationId: string, serviceName: string, defaultVersion: string | null): Promise<RetrievedService> {
-  return (await axios.put(servicePath(organizationId, serviceName), { defaultVersion }, {
-    headers: { 'x-api-key': apiKey }, timeout: DEFAULT_TIMEOUT,
-  })).data;
-}
-
-export async function getServices(
+export async function getService(
   apiKey: string,
   organizationId: string,
-  filters: Record<string, boolean | number | string> = {}
-) {
-  return axios
-    .get(`/organizations/${organizationId}/services`, {
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-      },
-      params: filters,
+  serviceName: string,
+  signal?: AbortSignal
+): Promise<RetrievedService> {
+  return (
+    await axios.get(servicePath(organizationId, serviceName), {
+      headers: { 'x-api-key': apiKey },
       timeout: DEFAULT_TIMEOUT,
+      signal,
     })
-    .then(async response => {
-      return await Promise.all(
-        response.data.map(async (service: RetrievedService) => {
-          return await _retrievePricingsFromService(apiKey, organizationId, service.name);
-        })
-      );
+  ).data;
+}
+
+export async function getNewContractsPricing(
+  apiKey: string,
+  organizationId: string,
+  serviceName: string,
+  signal?: AbortSignal
+): Promise<NewContractsPricing> {
+  return (
+    await axios.get(`${servicePath(organizationId, serviceName)}/pricings/new-contracts`, {
+      headers: { 'x-api-key': apiKey },
+      timeout: DEFAULT_TIMEOUT,
+      signal,
     })
-    .catch(error => {
-      console.error('Error fetching services:', error);
-      throw new Error('Failed to fetch services. Please try again later.');
-    });
+  ).data;
+}
+
+export async function setDefaultVersion(
+  apiKey: string,
+  organizationId: string,
+  serviceName: string,
+  defaultVersion: string | null
+): Promise<RetrievedService> {
+  return (
+    await axios.put(
+      servicePath(organizationId, serviceName),
+      { defaultVersion },
+      {
+        headers: { 'x-api-key': apiKey },
+        timeout: DEFAULT_TIMEOUT,
+      }
+    )
+  ).data;
+}
+
+/** Listing metadata already contains version locators. Fetch full YAML only on detail pages. */
+export async function getServicePage(
+  apiKey: string,
+  organizationId: string,
+  params: Record<string, boolean | number | string>,
+  signal?: AbortSignal
+): Promise<RetrievedService[]> {
+  const { data } = await axios.get<RetrievedService[]>(
+    `/organizations/${encodeURIComponent(organizationId)}/services`,
+    {
+      headers: { 'x-api-key': apiKey },
+      params,
+      signal,
+      timeout: DEFAULT_TIMEOUT,
+    }
+  );
+  return data;
+}
+
+export async function getServiceDirectory(
+  apiKey: string,
+  organizationId: string,
+  signal: AbortSignal,
+  disabled = false
+) {
+  const services: RetrievedService[] = [];
+  const limit = 100;
+  for (let page = 1; ; page++) {
+    const batch = await getServicePage(
+      apiKey,
+      organizationId,
+      { page, limit, order: 'asc', disabled },
+      signal
+    );
+    services.push(...batch);
+    if (batch.length < limit) return services;
+  }
 }
 
 export async function getPricingsFromService(
@@ -65,13 +107,16 @@ export async function getPricingsFromService(
   pricingStatus: 'active' | 'archived' = 'active'
 ): Promise<Pricing[]> {
   return axios
-    .get(`/organizations/${organizationId}/services/${serviceName}/pricings?pricingStatus=${pricingStatus}`, {
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-      },
-      timeout: DEFAULT_TIMEOUT,
-    })
+    .get(
+      `/organizations/${organizationId}/services/${encodeURIComponent(serviceName)}/pricings?pricingStatus=${pricingStatus}`,
+      {
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey,
+        },
+        timeout: DEFAULT_TIMEOUT,
+      }
+    )
     .then(response => {
       return response.data;
     })
@@ -89,13 +134,16 @@ export async function getPricingVersion(
   version: string
 ): Promise<Pricing | null> {
   return axios
-    .get(`/organizations/${organizationId}/services/${serviceName}/pricings/${version}`, {
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-      },
-      timeout: DEFAULT_TIMEOUT,
-    })
+    .get(
+      `/organizations/${organizationId}/services/${encodeURIComponent(serviceName)}/pricings/${version}`,
+      {
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey,
+        },
+        timeout: DEFAULT_TIMEOUT,
+      }
+    )
     .then(response => response.data as Pricing)
     .catch(() => null);
 }
@@ -133,7 +181,9 @@ export async function getPricingYaml(
           // not JSON
         }
       }
-      throw new Error(`Failed to retrieve the YAML file of pricing version ${version}. Error: ${message}`);
+      throw new Error(
+        `Failed to retrieve the YAML file of pricing version ${version}. Error: ${message}`
+      );
     });
 }
 
@@ -144,28 +194,18 @@ export async function changePricingAvailability(
   version: string,
   to: 'active' | 'archived'
 ) {
-  const servicePricings = await getPricingsFromService(apiKey, organizationId, serviceName, 'active');
-  const mostRecentVersion = servicePricings.reduce((max, pricing) => {
-    return isAfter(pricing.createdAt, max.createdAt) ? pricing : max;
-  });
-
-  const fallbackSubscriptionPlan = mostRecentVersion.plans
-    ? Object.keys(mostRecentVersion.plans)[0]
-    : undefined;
-
-  if (!fallbackSubscriptionPlan && !mostRecentVersion.addOns) {
-    throw new Error(`No subscription plan found for service ${serviceName} version ${version}.`);
-  }
+  const body =
+    to === 'archived'
+      ? archiveFallback(
+          await getPricingsFromService(apiKey, organizationId, serviceName, 'active'),
+          version
+        )
+      : {};
 
   return axios
     .put(
-      `/organizations/${organizationId}/services/${serviceName}/pricings/${version}?availability=${to}`,
-      {
-        subscriptionPlan: fallbackSubscriptionPlan,
-        subscriptionAddOns: !fallbackSubscriptionPlan
-          ? { [Object.keys(mostRecentVersion.addOns!)[0]]: 1 }
-          : undefined,
-      },
+      `/organizations/${organizationId}/services/${encodeURIComponent(serviceName)}/pricings/${version}?availability=${to}`,
+      body,
       {
         headers: {
           'Content-Type': 'application/json',
@@ -186,7 +226,11 @@ export async function changePricingAvailability(
     });
 }
 
-export async function createService(apiKey: string, organizationId: string, iPricing: File | string): Promise<Service> {
+export async function createService(
+  apiKey: string,
+  organizationId: string,
+  iPricing: File | string
+): Promise<Service> {
   // If a File is provided, send multipart/form-data; if a string (URL) is provided, send JSON payload
   if (typeof iPricing === 'string') {
     return axios
@@ -203,7 +247,9 @@ export async function createService(apiKey: string, organizationId: string, iPri
       )
       .then(async response => response.data as Service)
       .catch(error => {
-        throw new Error('Failed to create service. Error: ' + (error.response?.data?.error || error.message));
+        throw new Error(
+          'Failed to create service. Error: ' + (error.response?.data?.error || error.message)
+        );
       });
   }
 
@@ -220,15 +266,22 @@ export async function createService(apiKey: string, organizationId: string, iPri
     })
     .then(async response => response.data as Service)
     .catch(error => {
-      throw new Error('Failed to create service. Error: ' + (error.response?.data?.error || error.message));
+      throw new Error(
+        'Failed to create service. Error: ' + (error.response?.data?.error || error.message)
+      );
     });
 }
 
-export async function addPricingVersion(apiKey: string, organizationId: string, serviceName: string, iPricing: File | string): Promise<Service> {
+export async function addPricingVersion(
+  apiKey: string,
+  organizationId: string,
+  serviceName: string,
+  iPricing: File | string
+): Promise<Service> {
   if (typeof iPricing === 'string') {
     return axios
       .post(
-        `/organizations/${organizationId}/services/${serviceName}/pricings`,
+        `/organizations/${organizationId}/services/${encodeURIComponent(serviceName)}/pricings`,
         { pricing: iPricing },
         {
           headers: {
@@ -240,7 +293,10 @@ export async function addPricingVersion(apiKey: string, organizationId: string, 
       )
       .then(response => response.data as Service)
       .catch(error => {
-        throw new Error('Failed to create pricing version. Error: ' + (error.response?.data?.error || error.message));
+        throw new Error(
+          'Failed to create pricing version. Error: ' +
+            (error.response?.data?.error || error.message)
+        );
       });
   }
 
@@ -248,20 +304,30 @@ export async function addPricingVersion(apiKey: string, organizationId: string, 
   formData.append('pricing', iPricing);
 
   return axios
-    .post(`/organizations/${organizationId}/services/${serviceName}/pricings`, formData, {
-      headers: {
-        'Content-Type': 'multipart/form-data',
-        'x-api-key': apiKey,
-      },
-      timeout: DEFAULT_TIMEOUT,
-    })
+    .post(
+      `/organizations/${organizationId}/services/${encodeURIComponent(serviceName)}/pricings`,
+      formData,
+      {
+        headers: {
+          'Content-Type': 'multipart/form-data',
+          'x-api-key': apiKey,
+        },
+        timeout: DEFAULT_TIMEOUT,
+      }
+    )
     .then(async response => response.data as Service)
     .catch(error => {
-      throw new Error('Failed to create pricing version. Error: ' + (error.response?.data?.error || error.message));
+      throw new Error(
+        'Failed to create pricing version. Error: ' + (error.response?.data?.error || error.message)
+      );
     });
 }
 
-export async function disableService(apiKey: string, organizationId: string, serviceName: string): Promise<boolean> {
+export async function disableService(
+  apiKey: string,
+  organizationId: string,
+  serviceName: string
+): Promise<boolean> {
   return axios
     .delete(`/organizations/${organizationId}/services/${serviceName}`, {
       headers: {
@@ -270,7 +336,7 @@ export async function disableService(apiKey: string, organizationId: string, ser
       },
       timeout: DEFAULT_TIMEOUT,
     })
-    .then((response) => {
+    .then(response => {
       return response.status === 204;
     })
     .catch(error => {
@@ -282,16 +348,24 @@ export async function disableService(apiKey: string, organizationId: string, ser
     });
 }
 
-export async function deletePricingVersion(apiKey: string, organizationId: string, serviceName: string, version: string): Promise<boolean> {
+export async function deletePricingVersion(
+  apiKey: string,
+  organizationId: string,
+  serviceName: string,
+  version: string
+): Promise<boolean> {
   return axios
-    .delete(`/organizations/${organizationId}/services/${serviceName}/pricings/${version}`, {
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-      },
-      timeout: DEFAULT_TIMEOUT,
-    })
-    .then((response) => {
+    .delete(
+      `/organizations/${organizationId}/services/${encodeURIComponent(serviceName)}/pricings/${version}`,
+      {
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey,
+        },
+        timeout: DEFAULT_TIMEOUT,
+      }
+    )
+    .then(response => {
       return response.status === 204;
     })
     .catch(error => {
@@ -301,23 +375,4 @@ export async function deletePricingVersion(apiKey: string, organizationId: strin
         }`
       );
     });
-}
-
-async function _retrievePricingsFromService(apiKey: string, organizationId: string, serviceName: string): Promise<Service> {
-  const [serviceActivePricings, serviceArchivedPricings] = await Promise.all([
-    getPricingsFromService(apiKey, organizationId, serviceName, 'active'),
-    getPricingsFromService(apiKey, organizationId, serviceName, 'archived'),
-  ]);
-
-  const mapPricings = (pricings: Pricing[]) =>
-    pricings.reduce((acc: Record<string, Pricing>, pricing) => {
-      acc[pricing.version] = pricing;
-      return acc;
-    }, {});
-
-  return {
-    name: serviceName,
-    activePricings: mapPricings(serviceActivePricings),
-    archivedPricings: serviceArchivedPricings ? mapPricings(serviceArchivedPricings) : {},
-  };
 }

@@ -3,7 +3,10 @@ import { OrganizationApiKeyRole } from "../../types/permissions";
 export interface LeanOrganization {
   id?: string;
   name: string;
+  icon?: number | null;
+  logo?: string | null;
   owner: string;
+  ownerAlias?: string;
   default?: boolean;
   apiKeys: LeanApiKey[];
   members: OrganizationMember[];
@@ -25,5 +28,6 @@ export interface OrganizationFilter {
 
 export interface OrganizationMember {
   username: string;
+  identityAlias?: string;
   role: OrganizationUserRole;
 }

@@ -22,12 +22,22 @@ import { RoutePermission } from "../types/permissions";
  * If no rule matches, access is denied by default.
  */
 export const ROUTE_PERMISSIONS: RoutePermission[] = [
+  { path: '/auth/config', methods: ['GET'], isPublic: true },
+  { path: '/auth/identity/legacy', methods: ['POST'], isPublic: true },
+  { path: '/auth/identity/connection', methods: ['GET'], isPublic: true },
+  { path: '/auth/identity/start', methods: ['POST'], isPublic: true },
+  { path: '/auth/identity/callback', methods: ['GET'], isPublic: true },
+  { path: '/auth/identity/logout', methods: ['POST'], isPublic: true },
   { path: '/auth/sphere/status', methods: ['GET'], isPublic: true },
   { path: '/auth/sphere/start', methods: ['POST'], isPublic: true },
   { path: '/auth/sphere/callback', methods: ['GET'], isPublic: true },
   { path: '/auth/sphere/pending', methods: ['GET'], isPublic: true },
   { path: '/auth/sphere/complete', methods: ['POST'], isPublic: true },
   { path: '/auth/sphere/connection', methods: ['GET'], allowedUserRoles: ['ADMIN', 'USER'], requiresUser: true },
+
+  { path: '/organizations/*/notifications', methods: ['GET', 'PATCH'], allowedUserRoles: ['ADMIN', 'USER'], requiresUser: true },
+  { path: '/organizations/*/operations', methods: ['GET'], allowedUserRoles: ['ADMIN', 'USER'], requiresUser: true },
+  { path: '/organizations/*/contracts/*/simulation', methods: ['POST'], allowedUserRoles: ['ADMIN', 'USER'], requiresUser: true },
 
   // SPHERE synchronization (before general service routes).
   { path: '/organizations/*/services/*/synchronization/resume', methods: ['POST'], allowedUserRoles: ['ADMIN', 'USER'], requiresUser: true },
@@ -277,6 +287,12 @@ export const ROUTE_PERMISSIONS: RoutePermission[] = [
   // ============================================
   // Analytics Routes
   // ============================================
+  {
+    path: '/analytics/organizations',
+    methods: ['GET'],
+    allowedUserRoles: ['ADMIN'],
+    requiresUser: true,
+  },
   {
     path: '/analytics/**',
     methods: ['GET'],

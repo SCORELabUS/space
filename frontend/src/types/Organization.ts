@@ -1,5 +1,6 @@
 export interface OrganizationMember {
   username: string;
+  identityAlias?: string;
   role: 'ADMIN' | 'MANAGER' | 'EVALUATOR';
 }
 
@@ -9,9 +10,12 @@ export interface OrganizationApiKey {
 }
 
 export interface Organization {
+  logo?: string | null;
+  icon?: number | null;
   id: string;
   name: string;
   owner: string;
+  ownerAlias?: string;
   default?: boolean;
   apiKeys: OrganizationApiKey[];
   members: OrganizationMember[];
@@ -23,6 +27,8 @@ export interface CreateOrganizationRequest {
 }
 
 export interface UpdateOrganizationRequest {
+  logoPixels?: string | null;
+  icon?: number | null;
   name?: string;
   owner?: string;
 }

@@ -1,4 +1,6 @@
 import { ServiceRelocationPendingError } from '../services/serviceRelocationState';
+import type { Response } from 'express';
+import type OrganizationActivityService from '../services/OrganizationActivityService';
 import container from '../config/container.js';
 import { removeOptionalFieldsOfQueryParams } from '../utils/controllerUtils.js';
 import FeatureEvaluationService from '../services/FeatureEvaluationService.js';
@@ -7,13 +9,29 @@ import { ConsumptionRevertResult, FeatureEvalQueryParams, FeatureEvaluationResul
 
 class FeatureEvaluationController {
   private readonly featureEvaluationService: FeatureEvaluationService;
+  private readonly activity: OrganizationActivityService;
 
   constructor() {
     this.featureEvaluationService = container.resolve('featureEvaluationService');
+    this.activity = container.resolve('organizationActivityService');
     this.index = this.index.bind(this);
     this.eval = this.eval.bind(this);
     this.generatePricingToken = this.generatePricingToken.bind(this);
     this.evalFeature = this.evalFeature.bind(this);
+  }
+
+  // Replays are served before this controller. Wait for the final status:
+  // a successful evaluation can still fail idempotency acknowledgement.
+  private countOnSuccess(res: Response, organizationId: string, decisions: Record<string, boolean>) {
+    res.locals ??= {};
+    res.locals.evaluationDecision = Boolean(organizationId);
+    res.locals.featureDecisions = {organizationId, decisions};
+    res.once('finish', () => {
+      if (organizationId && res.statusCode === 200 && !res.getHeader('Idempotent-Replayed')) {
+        this.activity.record(organizationId);
+
+      }
+    });
   }
 
   async index(req: any, res: any) {
@@ -43,7 +61,9 @@ class FeatureEvaluationController {
         throw new Error('PERMISSION ERROR: This endpoint can only be invoqued with organization authentication');
       }
 
-      const featureEvaluation = await this.featureEvaluationService.eval(userId, req.org, options);
+      const featureEvaluation = await this.featureEvaluationService.eval(
+        userId, req.org, options, decisions => this.countOnSuccess(res, req.org.id, decisions)
+      );
       res.json(featureEvaluation);
     } catch (err: any) {
       if (err instanceof ServiceRelocationPendingError) return res.status(409).json({ code: err.code, error: err.message });
@@ -101,6 +121,9 @@ class FeatureEvaluationController {
       if (typeof featureEvaluation === 'boolean') {
         res.status(204).json("Usage level reset successfully");
       }else{
+        if (!options.revert && 'eval' in featureEvaluation && !featureEvaluation.error) {
+          this.countOnSuccess(res, req.org.id, { [featureId]: featureEvaluation.eval });
+        }
         // An evaluation, or a revert that skipped usage levels (200 with what
         // was reverted and skipped instead of 204).
         res.json(featureEvaluation);

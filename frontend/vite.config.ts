@@ -9,6 +9,12 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), ''); 
   const rootEnv = loadEnv(mode, resolve(process.cwd(), '..'), ['SPHERE_PUBLIC_URL', 'SPHERE_EDITOR_FRAGMENT']);
   
+  // Keep the review browser origin (and its storage) when switching local API builds.
+  const reviewPort = Number(env.SPACE_REVIEW_API_PORT);
+  const proxyTarget = mode === 'development' && /^http:\/\/127\.0\.0\.1:\d+$/.test(env.VITE_API_PROXY_TARGET)
+    && Number.isInteger(reviewPort) && reviewPort > 0 && reviewPort <= 65535
+    ? 'http://127.0.0.1:' + reviewPort : env.VITE_API_PROXY_TARGET;
+
   const basePath = env.BASE_PATH || "/";
   const finalBase = basePath.startsWith('/') ? basePath : `/${basePath}`;
   const safeBase = finalBase.endsWith('/') ? finalBase : `${finalBase}/`;
@@ -24,7 +30,7 @@ export default defineConfig(({ mode }) => {
     base: safeBase,
     server: {
       port: Number(env.VITE_PORT || 5174),
-      proxy: env.VITE_API_PROXY_TARGET ? { '/api': { target: env.VITE_API_PROXY_TARGET, changeOrigin: true } } : undefined,
+      proxy: proxyTarget ? { '/api': { target: proxyTarget, changeOrigin: true } } : undefined,
     },
     plugins: [
       react(),

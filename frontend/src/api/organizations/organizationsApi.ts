@@ -66,7 +66,9 @@ export async function getOrganizations(apiKey: string): Promise<Organization[]> 
     return response.data.data || response.data;
   } catch (error: any) {
     console.error('Failed to fetch organizations:', error);
-    throw new Error('Failed to fetch organizations. ' + (error.response?.data?.error || error.message));
+    throw new Error(
+      'Failed to fetch organizations. ' + (error.response?.data?.error || error.message)
+    );
   }
 }
 
@@ -77,8 +79,12 @@ export async function getOrganizationsPaginated(
   apiKey: string,
   offset: number = 0,
   limit: number = 10,
-  query?: string
-): Promise<{ data: Organization[]; pagination: { offset: number; limit: number; total: number; page: number; pages: number } }> {
+  query?: string,
+  signal?: AbortSignal
+): Promise<{
+  data: Organization[];
+  pagination: { offset: number; limit: number; total: number; page: number; pages: number };
+}> {
   const params: any = { offset, limit };
   if (query) {
     params.q = query;
@@ -87,6 +93,7 @@ export async function getOrganizationsPaginated(
   return axios
     .get('/organizations', {
       params,
+      signal,
       headers: {
         'Content-Type': 'application/json',
         'x-api-key': apiKey,
@@ -95,15 +102,21 @@ export async function getOrganizationsPaginated(
     })
     .then(response => response.data)
     .catch(error => {
+      if (signal?.aborted) throw error;
       console.error('Failed to fetch organizations:', error);
-      throw new Error('Failed to fetch organizations. ' + (error.response?.data?.error || error.message));
+      throw new Error(
+        'Failed to fetch organizations. ' + (error.response?.data?.error || error.message)
+      );
     });
 }
 
 /**
  * Get a specific organization by ID
  */
-export async function getOrganization(apiKey: string, organizationId: string): Promise<Organization> {
+export async function getOrganization(
+  apiKey: string,
+  organizationId: string
+): Promise<Organization> {
   return axios
     .get(`/organizations/${organizationId}`, {
       headers: {
@@ -115,7 +128,9 @@ export async function getOrganization(apiKey: string, organizationId: string): P
     .then(response => response.data)
     .catch(error => {
       console.error('Failed to fetch organization:', error);
-      throw new Error('Failed to fetch organization. ' + (error.response?.data?.error || error.message));
+      throw new Error(
+        'Failed to fetch organization. ' + (error.response?.data?.error || error.message)
+      );
     });
 }
 
@@ -137,7 +152,9 @@ export async function createOrganization(
     .then(response => response.data)
     .catch(error => {
       console.error('Failed to create organization:', error);
-      throw new Error('Failed to create organization. ' + (error.response?.data?.error || error.message));
+      throw new Error(
+        'Failed to create organization. ' + (error.response?.data?.error || error.message)
+      );
     });
 }
 
@@ -160,7 +177,9 @@ export async function updateOrganization(
     .then(response => response.data)
     .catch(error => {
       console.error('Failed to update organization:', error);
-      throw new Error('Failed to update organization. ' + (error.response?.data?.error || error.message));
+      throw new Error(
+        'Failed to update organization. ' + (error.response?.data?.error || error.message)
+      );
     });
 }
 
@@ -179,7 +198,9 @@ export async function deleteOrganization(apiKey: string, organizationId: string)
     .then(() => undefined)
     .catch(error => {
       console.error('Failed to delete organization:', error);
-      throw new Error('Failed to delete organization. ' + (error.response?.data?.error || error.message));
+      throw new Error(
+        'Failed to delete organization. ' + (error.response?.data?.error || error.message)
+      );
     });
 }
 
@@ -239,17 +260,23 @@ export async function updateMemberRole(
   role: 'ADMIN' | 'MANAGER' | 'EVALUATOR'
 ): Promise<Organization> {
   return axios
-    .put(`/organizations/${organizationId}/members/${username}`, { role }, {
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-      },
-      timeout: DEFAULT_TIMEOUT,
-    })
+    .put(
+      `/organizations/${organizationId}/members/${username}`,
+      { role },
+      {
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey,
+        },
+        timeout: DEFAULT_TIMEOUT,
+      }
+    )
     .then(response => response.data)
     .catch(error => {
       console.error('Failed to update member role:', error);
-      throw new Error('Failed to update member role. ' + (error.response?.data?.error || error.message));
+      throw new Error(
+        'Failed to update member role. ' + (error.response?.data?.error || error.message)
+      );
     });
 }
 
@@ -272,7 +299,9 @@ export async function createApiKey(
     .then(response => response.data)
     .catch(error => {
       console.error('Failed to create API key:', error);
-      throw new Error('Failed to create API key. ' + (error.response?.data?.error || error.message));
+      throw new Error(
+        'Failed to create API key. ' + (error.response?.data?.error || error.message)
+      );
     });
 }
 
@@ -295,6 +324,8 @@ export async function deleteApiKey(
     .then(response => response.data)
     .catch(error => {
       console.error('Failed to delete API key:', error);
-      throw new Error('Failed to delete API key. ' + (error.response?.data?.error || error.message));
+      throw new Error(
+        'Failed to delete API key. ' + (error.response?.data?.error || error.message)
+      );
     });
 }

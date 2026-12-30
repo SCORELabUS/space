@@ -24,7 +24,15 @@ services:
       networks:
         - space-network
       healthcheck:
-        test: [ "CMD", "mongosh", "--username", "${MONGO_INITDB_ROOT_USERNAME:-root}", "--password", "${MONGO_INITDB_ROOT_PASSWORD:-4dm1n}", "--authenticationDatabase", "admin", "--eval", "db.adminCommand('ping')" ]
+        test:
+          - CMD
+          - mongosh
+          - --quiet
+          - --eval
+          - >-
+            const admin = db.getSiblingDB('admin');
+            const auth = admin.auth(process.env.MONGO_INITDB_ROOT_USERNAME, process.env.MONGO_INITDB_ROOT_PASSWORD);
+            if (!auth.ok || !admin.runCommand({ping: 1}).ok) quit(1);
         interval: 5s
         timeout: 5s
         retries: 3
@@ -47,7 +55,8 @@ services:
     container_name: space-server
     build:
         context: ../../api/
-        dockerfile: ./docker/production/Dockerfile
+        dockerfile: ./docker/release/Dockerfile
+        target: compose
         args: *proxy-build-args
     env_file:
       - ./.env
@@ -76,18 +85,17 @@ services:
     networks:
       - space-network
     healthcheck:
-      test: ["CMD-SHELL", "node -e \"const http=require('http'); const path=(process.env.BASE_URL_PATH ?? '') + '/api/v1'; http.get('http://localhost:3000'+path+'/healthcheck', r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1));\""]
+      test: ["CMD", "node", "-e", "const http=require('http'); const path=(process.env.BASE_URL_PATH ?? '') + '/api/v1'; http.get('http://localhost:3000'+path+'/healthcheck', r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1));"]
       interval: 5s
       timeout: 5s
       retries: 3
       start_period: 10s
   space-client:
     container_name: space-client
-    env_file:
-      - ./.env
     build:
       context: ../../frontend/
-      dockerfile: ./docker/production/Dockerfile
+      dockerfile: ./docker/release/Dockerfile
+      target: compose
       args:
         <<: *proxy-build-args
         VITE_ENVIRONMENT: ${ENVIRONMENT:-production}
@@ -101,13 +109,7 @@ services:
     networks:
       - space-network
     healthcheck:
-      test:
-        [
-          "CMD",
-          "node",
-          "-e",
-          "fetch('http://localhost:5050').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-        ]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5050/"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -115,6 +117,8 @@ services:
   nginx:
     restart: always
     container_name: space-nginx
+    environment:
+      BASE_URL_PATH: ${BASE_PATH:-}
     build:
         context: ../../nginx/production/
         dockerfile: ./Dockerfile

@@ -216,7 +216,8 @@ class ContractController {
     try {
       const userId = req.params.userId;
       const contract = await this.contractService.show(userId, this._scope(req));
-      sendContract(req, res, 200, contract);
+      const includeLimits = req.params.organizationId && req.query.includeUsageLimits === 'true';
+      sendContract(req, res, 200, includeLimits ? await this.contractService.withUsageLimits(contract) : contract);
     } catch (err: any) {
       if (err instanceof ServiceRelocationPendingError) return res.status(409).json({ code: err.code, error: err.message });
       if (sendScopeError(res, err)) return;
@@ -547,6 +548,13 @@ class ContractController {
       lastName: indexQueryParams.lastName as string,
       email: indexQueryParams.email as string,
       groupId: indexQueryParams.groupId as string,
+      search: indexQueryParams.search as string,
+      service: indexQueryParams.service as string,
+      version: indexQueryParams.version as string,
+      plan: indexQueryParams.plan as string,
+      addOn: indexQueryParams.addOn as string,
+      status: indexQueryParams.status as ContractQueryFilters['status'],
+      asOf: new Date(),
       page: parseInt(indexQueryParams['page'] as string) || 1,
       offset: parseInt(indexQueryParams['offset'] as string) || 0,
       limit: parseInt(indexQueryParams['limit'] as string) || 20,

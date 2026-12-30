@@ -57,13 +57,27 @@ info:
 
     ## Permission Summary by Endpoint Category
 
-    All endpoints require an `x-api-key` header unless explicitly marked as **Public**.
+    API clients send an `x-api-key` header unless a route is public. In managed
+    SCORETech mode, the SPACE browser can also use its session cookie for
+    user-authorized routes. Legacy accounts can use a dedicated password route
+    for browser sessions. Anonymous local registration is disabled in this mode.
 
     - **Public**: No authentication required
     - **User Key (ADMIN)**: Requires User API Key with ADMIN role
     - **User Key (USER)**: Requires User API Key with USER role (or ADMIN)
     - **Org Key (scope)**: Requires Organization API Key with specified scope
     - **Org Members (role)**: Requires User API key. If the key does not have ADMIN role, the user must be a member of the organization and have –at least– the specified role.
+
+    ## Feature evaluation
+
+    Individual and bulk evaluations and pricing tokens use the first nonblank rule.
+    With `server=true`, try `serverExpression`, then `expression`, then inference.
+    Otherwise try `expression`, then inference. Explicit rules completely replace inference.
+    For BOOLEAN features SPACE requires the plan or add-ons to enable the feature and
+    consumption to be strictly below every linked NUMERIC limit with a period or
+    `trackable: true`. Untracked limits have no usage level and are ignored.
+    TEXT and NUMERIC features without a rule return `PARSE_ERROR` individually
+    and are omitted from bulk results and tokens.
 
     ## Usage limits and consumption
 
@@ -462,6 +476,257 @@ tags:
     description: Service health verification (Public)
 
 paths:
+  /organizations/{organizationId}/notifications:
+    parameters:
+      - {name: organizationId, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Active alerts with personal read status
+      description: Newest detection first. Includes sync issues, the 50 highest quota ratios from 75 percent and the next 50 expirations within seven days. Detection may be cached for 30 seconds. Resolved alerts disappear after refresh.
+      security: [{ApiKeyAuth: []}]
+      responses:
+        '200':
+          description: Current member inbox
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, kind, target, detectedAt, read]
+                  properties:
+                    id: {type: string}
+                    kind: {type: string, enum: [sync, quota, expiry]}
+                    target: {type: string}
+                    detectedAt: {type: string, format: date-time}
+                    read: {type: boolean}
+                    service: {type: string}
+                    name: {type: string}
+                    used: {type: number}
+                    limit: {type: number}
+                    date: {type: string, format: date-time, nullable: true}
+        '403': {description: User membership required}
+        '503': {description: Inbox unavailable}
+    patch:
+      summary: Mark selected notifications read for the signed-in member
+      security: [{ApiKeyAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids: {type: array, minItems: 1, maxItems: 500, items: {type: string, pattern: '^[a-f0-9]{24}$'}}
+      responses:
+        '204': {description: Updated matching personal receipts}
+        '400': {description: Invalid IDs}
+        '403': {description: User membership required}
+        '503': {description: Inbox unavailable}
+  /organizations/{organizationId}/operations:
+    parameters:
+      - {name: organizationId, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Recent organization changes, alerts and usage trends
+      parameters:
+        - {name: quotas, in: query, schema: {type: boolean}, description: Include up to 50 active subscriptions at or above 75 percent of a known allowance.}
+      description: Members receive alerts and aggregate evaluation counts. Managers also receive the latest 100 audit entries. Daily buckets use UTC, including today. No history is reconstructed.
+      security: [{ApiKeyAuth: []}]
+      responses:
+        '200':
+          description: Operations snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  audit: {type: array, items: {type: object}}
+                  alerts: {type: array, items: {type: object}}
+                  days: {type: array, items: {type: object}}
+                  features: {type: array, items: {type: object}}
+        '403': {description: Membership required}
+  /organizations/{organizationId}/contracts/{userId}/simulation:
+    post:
+      summary: Evaluate a pricing snapshot without writing or consuming usage
+      description: Organization members can inspect the current service. Managers can compare a proposed version, plan and add-on selection. Does not renew expired contracts.
+      security: [{ApiKeyAuth: []}]
+      parameters:
+        - {name: organizationId, in: path, required: true, schema: {type: string}}
+        - {name: userId, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [service]
+              properties:
+                service: {type: string}
+                version: {type: string}
+                plan: {type: string}
+                server: {type: boolean}
+                addOns:
+                  type: object
+                  description: Complete proposed add-on selection by name and positive quantity. Omit to keep the contract selection or send an empty object to remove all. Requires manager access and must satisfy the target pricing.
+                  additionalProperties: {type: integer, minimum: 1, maximum: 9007199254740991}
+                consumption:
+                  type: object
+                  description: Expected consumption of this request, added to recorded usage in memory only.
+                  additionalProperties: {type: number, minimum: 0}
+      responses:
+        '200':
+          description: Current snapshot and optional proposal with per-feature decisions and changes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  current: {type: object}
+                  proposed: {type: object, nullable: true}
+                  lost: {type: array, items: {type: string}}
+                  gained: {type: array, items: {type: string}}
+        '400': {description: Invalid simulation}
+        '403': {description: Insufficient access}
+        '404': {description: Contract or service unavailable}
+        '503': {description: Pricing unavailable}
+  /auth/config:
+    get:
+      summary: Read SPACE's browser sign-in mode
+      security: []
+      responses:
+        '200':
+          description: Public configuration
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [provider]
+                properties:
+                  provider:
+                    type: string
+                    enum: [local, scoretech]
+                  legacyPasswordLogin:
+                    type: boolean
+                    description: Password access to unlinked SPACE accounts in managed mode.
+                  accountUrl:
+                    type: string
+                    format: uri
+  /auth/identity/start:
+    post:
+      summary: Start SCORETech Identity sign-in
+      description: Requires the configured SPACE frontend Origin.
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password:
+                  type: string
+                  format: password
+                  description: Current SPACE password when linking from a legacy browser session. Omit for ordinary sign-in.
+      responses:
+        '200':
+          description: Sets the temporary flow cookie and returns the provider authorization URL.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [authorizationUrl]
+                properties:
+                  authorizationUrl:
+                    type: string
+                    format: uri
+        '401':
+          description: Linking requires a valid legacy browser session and its current password.
+        '403':
+          description: Untrusted origin
+        '404':
+          description: SCORETech sign-in is disabled
+        '429':
+          description: Too many requests
+        '503':
+          description: Identity temporarily unavailable
+  /auth/identity/legacy:
+    post:
+      summary: Sign in to an unlinked SPACE account with its existing password
+      description: Managed mode only. Requires the configured SPACE frontend Origin.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string }
+                password: { type: string, format: password }
+      responses:
+        '200':
+          description: Sets a SPACE browser session cookie and returns the username and role.
+        '401':
+          description: Invalid credentials or the account already uses SCORETech Identity.
+        '403':
+          description: Untrusted origin
+        '404':
+          description: Legacy password login is disabled
+        '429':
+          description: Too many requests
+        '503':
+          description: Sign-in is temporarily unavailable
+  /auth/identity/connection:
+    get:
+      summary: Read the SCORETech connection status of the current SPACE browser session
+      security: []
+      responses:
+        '200':
+          description: Returns the linked and canLink flags.
+        '401':
+          description: No active browser session
+        '404':
+          description: SCORETech sign-in is disabled
+  /auth/identity/callback:
+    get:
+      x-session-policy: Browser and server renew on verified provider rotation. Legacy password sessions retain their fixed lifetime.
+      summary: Exchange the SCORETech authorization code and open a SPACE browser session
+      description: |
+        A linked identity signs in using its existing SPACE profile. On first sign-in,
+        SPACE provisions a profile without a password using the verified SCORETech email.
+        If that email is already associated with a SPACE account, the callback redirects
+        with identityError=conflict. An email match never links an account automatically.
+      security: []
+      parameters:
+        - in: query
+          name: code
+          schema:
+            type: string
+        - in: query
+          name: state
+          schema:
+            type: string
+      responses:
+        '303':
+          description: Redirect to SPACE. Sets a session cookie for a linked account on success.
+        '404':
+          description: SCORETech sign-in is disabled
+        '429':
+          description: Too many requests
+  /auth/identity/logout:
+    post:
+      summary: End the current SPACE browser session in managed mode
+      description: Requires the configured SPACE frontend Origin. Uses the browser session cookie when present.
+      security: []
+      responses:
+        '204':
+          description: Session ended and cookie cleared
+        '403':
+          description: Untrusted origin
+        '404':
+          description: SCORETech sign-in is disabled
+        '503':
+          description: Session store temporarily unavailable
   /auth/sphere/status:
     get:
       summary: Whether SPHERE sign-in is configured
@@ -999,7 +1264,7 @@ paths:
       summary: Authenticate user and obtain API Key
       description: |
         Authenticates a user with username and password and returns a User API Key 
-        that can be used for subsequent authenticated requests.
+        that can be used for subsequent authenticated requests. Available in local mode.
 
         **Authentication**: Public (no API key required)
         
@@ -1044,6 +1309,8 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Invalid credentials
+        '403':
+          description: Password sign-in through this endpoint is disabled in SCORETech mode.
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
 
@@ -1062,7 +1329,7 @@ paths:
         **Two modes of operation**:
         
         1. **Search Mode** (when `q` parameter is provided):
-           - Searches for users whose usernames match (case-insensitive regex)
+           - Searches for users whose usernames match (case-insensitive regex). In SCORETech mode, also searches their current identity aliases.
            - Returns a paginated list of matching users
            - Optimized for autocomplete and user lookup
            - `offset` and `limit` apply to search results, not the full user database
@@ -1196,7 +1463,7 @@ paths:
     post:
       summary: Create a new user
       description: |
-        Creates a new user account with the specified credentials and role.
+        Creates a new user account with the specified credentials and role. Available only in local authentication mode.
 
         **Authentication**: Public (with restrictions) or User API Key
 
@@ -1238,6 +1505,45 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /users/me/favorites:
+    get:
+      summary: List the signed-in user's favorites and saved views
+      security: [{ ApiKeyAuth: [] }]
+      responses:
+        '200':
+          description: Private shortcuts for the current account
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Favorite' }
+        '403': { description: User access required }
+    patch:
+      summary: Add or remove one private shortcut by path
+      description: Addition requires an accessible organization. Repeating an operation is safe. Up to 200 shortcuts per user.
+      security: [{ ApiKeyAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [operation, favorite]
+              properties:
+                operation: { type: string, enum: [add, remove] }
+                favorite: { $ref: '#/components/schemas/Favorite' }
+      responses:
+        '200':
+          description: Updated favorites
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Favorite' }
+        '400': { description: Invalid shortcut }
+        '403': { description: User or workspace access required }
+        '409': { description: Shortcut limit reached }
+
   /users/me:
     get:
       summary: Get current user details
@@ -1264,6 +1570,12 @@ paths:
                     $ref: '#/components/schemas/Username'
                   role:
                     $ref: '#/components/schemas/Role'
+                  displayName:
+                    type: string
+                    description: Current shared display name for a SCORETech browser session, when provided.
+                  identityAlias:
+                    type: string
+                    description: Current username from the verified SCORETech sign-in email. The username field remains the stable SPACE account reference.
         '401':
           description: Unauthorized or missing API key
 
@@ -1309,6 +1621,7 @@ paths:
       summary: Update user
       description: |
         Updates a user's information including username, password, and role.
+        In SCORETech mode only SPACE role changes are accepted.
 
         **Authentication**: User API Key
 
@@ -1353,7 +1666,7 @@ paths:
     delete:
       summary: Delete user
       description: |
-        Deletes a user account and handles organization ownership transfer/deletion.
+        Deletes a user account and handles organization ownership transfer/deletion. Available only in local authentication mode.
 
         **Authentication**: User API Key
 
@@ -1818,6 +2131,14 @@ paths:
                 name:
                   type: string
                   example: Updated Organization Name
+                icon: { $ref: '#/components/schemas/OrganizationIcon' }
+                logoPixels:
+                  description: Base64 of cropped 128 by 128 RGBA8 pixels in row-major order. Null restores the previous preset. Selecting an icon clears the logo.
+                  type: string
+                  format: byte
+                  minLength: 87384
+                  maxLength: 87384
+                  nullable: true
                 owner:
                   type: string
                   example: new_owner_username
@@ -3583,7 +3904,7 @@ paths:
         **Request Filters**:
         - Query parameters (`/organizations/{id}/contracts?username=john&limit=50`): Basic filters with pagination
         - Request body (with filters object): Complex/advanced filtering via JSON body
-        - Combined: Both query and body filters are merged (body filters override query filters)
+        - Query and body filters apply together before pagination. The service, version, plan and addOn query parameters match the same service.
 
         **Response Format**:
         - Plain array of Contract objects (not paginated wrapper)
@@ -3601,6 +3922,12 @@ paths:
             type: string
           description: The organization ID (must be valid MongoDB ObjectId)
           example: 507f1f77bcf86cd799439011
+        - $ref: '#/components/parameters/ContractSearch'
+        - $ref: '#/components/parameters/ContractService'
+        - $ref: '#/components/parameters/ContractVersionFilter'
+        - $ref: '#/components/parameters/ContractPlan'
+        - $ref: '#/components/parameters/ContractAddOn'
+        - $ref: '#/components/parameters/ContractStatus'
         - name: username
           in: query
           required: false
@@ -3665,7 +3992,7 @@ paths:
             type: integer
             default: 20
             minimum: 1
-          description: Maximum number of contracts to return per page
+          description: Page size, capped at 100 for both the result and the page offset
           example: 20
         - name: sort
           in: query
@@ -3892,6 +4219,10 @@ paths:
       security:
         - ApiKeyAuth: []
       parameters:
+        - name: includeUsageLimits
+          in: query
+          description: Include numeric limits from each contracted pricing version, plan and purchased add-ons when available.
+          schema: {type: boolean, default: false}
         - name: organizationId
           in: path
           required: true
@@ -4120,8 +4451,8 @@ paths:
 
         **Request Filters**:
         - Query parameters (`/contracts?username=john&limit=50`): Basic filters with pagination
-        - Request body (`POST` with filters object): Complex/advanced filtering via JSON body
-        - Combined: Both query and body filters are merged (body filters override query filters)
+        - Request body (with filters object): Complex/advanced filtering via JSON body
+        - Query and body filters apply together before pagination. The service, version, plan and addOn query parameters match the same service.
 
         **Response Format**:
         - Plain array of Contract objects (not paginated wrapper)
@@ -4133,6 +4464,12 @@ paths:
         - ApiKeyAuth: []
       parameters:
         - $ref: '#/components/parameters/ContractOrganizationId'
+        - $ref: '#/components/parameters/ContractSearch'
+        - $ref: '#/components/parameters/ContractService'
+        - $ref: '#/components/parameters/ContractVersionFilter'
+        - $ref: '#/components/parameters/ContractPlan'
+        - $ref: '#/components/parameters/ContractAddOn'
+        - $ref: '#/components/parameters/ContractStatus'
         - name: username
           in: query
           required: false
@@ -4197,7 +4534,7 @@ paths:
             type: integer
             default: 20
             minimum: 1
-          description: Maximum number of contracts to return per page
+          description: Page size, capped at 100 for both the result and the page offset
           example: 20
         - name: sort
           in: query
@@ -5238,11 +5575,59 @@ paths:
                     error: Idempotency-Key was already used for a different request
                     code: IDEMPOTENCY_CONFLICT
 
+  /analytics/organizations:
+    get:
+      summary: Compare access evaluation activity across organizations
+      operationId: getOrganizationActivity
+      tags: [Analytics]
+      security:
+        - ApiKeyAuth: []
+      description: |
+        Platform ADMIN users only. Organization keys and organization roles do not grant access.
+        Counts one completed access evaluation per request (all features or one feature),
+        including denied access. Excludes failed requests, token issuance, reverts and
+        idempotent replays. The last evaluation can fall outside the reporting period.
+
+        Use period=24h instead of days to rank the last 1440 complete UTC minutes.
+        The 24 hourly bins cover [from, to) and compare with the preceding 24 hours.
+        In this mode days is 1 and boundaries are ISO timestamps. Partial positive counts
+        have partial=true, with no comparison. Missing coverage with no recorded activity
+        is unavailable. Otherwise dates are inclusive and the current window ends yesterday UTC. The previous window
+        covers the same number of preceding days. A missing or partial day makes a window
+        unavailable, never zero. Tracking starts at deployment without backfilling history.
+        The daily summary includes only organizations with complete current coverage. It reports
+        previous totals only if every organization in that cohort also has previous coverage.
+        Search and filters apply only to the table. Nulls sort last, ties break by most
+        recent evaluation, name and organization ID before pagination.
+      parameters:
+        - {in: query, name: period, schema: {type: string, enum: ['24h']}}
+        - {in: query, name: days, schema: {type: integer, enum: [7, 30], default: 7}}
+        - {in: query, name: q, description: Case-insensitive literal name search, schema: {type: string, maxLength: 100}}
+        - in: query
+          name: activity
+          description: "'on' means one or more evaluations, 'off' a complete window with zero evaluations and 'na' incomplete coverage."
+          schema: {type: string, enum: [all, 'on', 'off', na], default: all}
+        - {in: query, name: sort, schema: {type: string, enum: [eval, name, delta, contracts, last], default: eval}}
+        - {in: query, name: order, schema: {type: string, enum: [desc, asc], default: desc}}
+        - {in: query, name: offset, schema: {type: integer, minimum: 0, default: 0}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 50, default: 10}}
+      responses:
+        '200':
+          description: Platform totals and a page of organizations
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OrganizationActivityReport'}
+        '400': {description: Invalid query parameter}
+        '401': {description: Authentication required}
+        '403': {description: Platform administrator required}
+        '503': {description: Activity is temporarily unavailable. The organization directory can be queried separately.}
+
   /analytics/api-calls:
     get:
       summary: Get API call statistics
       description: |
-        Retrieves statistics about API call usage in the system.
+        Completed API responses after authentication middleware, excluding health checks, favorites polling and analytics reads.
+        Seven UTC calendar days through today, oldest first. Days without records return zero.
 
         **Authentication**: User API Key (ADMIN, USER) | Organization API Key
 
@@ -5266,17 +5651,27 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [labels, data]
                 properties:
-                  total:
-                    type: integer
-                  byEndpoint:
-                    type: object
+                  labels:
+                    type: array
+                    minItems: 7
+                    maxItems: 7
+                    items: { type: string, example: Monday }
+                  data:
+                    type: array
+                    minItems: 7
+                    maxItems: 7
+                    items: { type: integer, minimum: 0 }
+        '503':
+          description: Activity data is temporarily unavailable.
 
   /analytics/evaluations:
     get:
       summary: Get feature evaluation statistics
       description: |
-        Retrieves statistics about feature evaluations performed by the system.
+        Completed evaluation requests, including denials. Excludes tokens, errors, reverts and idempotent replays.
+        Seven UTC calendar days through today, oldest first. Days without records return zero.
 
         **Authentication**: User API Key (ADMIN, USER) | Organization API Key
 
@@ -5300,11 +5695,20 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [labels, data]
                 properties:
-                  totalEvaluations:
-                    type: integer
-                  byFeature:
-                    type: object
+                  labels:
+                    type: array
+                    minItems: 7
+                    maxItems: 7
+                    items: { type: string, example: Monday }
+                  data:
+                    type: array
+                    minItems: 7
+                    maxItems: 7
+                    items: { type: integer, minimum: 0 }
+        '503':
+          description: Activity data is temporarily unavailable.
 
   /cache/get:
     get:
@@ -5524,6 +5928,87 @@ paths:
 
 components:
   schemas:
+    Favorite:
+      type: object
+      required: [path, label, type]
+      properties:
+        path: { type: string, maxLength: 4096, description: Internal organization URL with optional filters }
+        label: { type: string, minLength: 1, maxLength: 256 }
+        type: { type: string, enum: [Organization, Services, Contracts, Saved view] }
+    OrganizationLogo:
+      type: string
+      nullable: true
+      readOnly: true
+      description: A 128 by 128 PNG data URL. Takes precedence over the preset.
+    OrganizationIcon:
+      type: integer
+      minimum: 0
+      maximum: 71
+      nullable: true
+      description: Shape index plus twelve times the palette index. Null restores the automatic icon.
+    ActivitySeries:
+      type: array
+      description: One value per day or hour in chronological order, or null when unavailable. Partial hourly series include observed counts only.
+      nullable: true
+      minItems: 7
+      maxItems: 30
+      items: {type: integer, minimum: 0}
+    ActivityMeasures:
+      type: object
+      required: [evaluations, previousEvaluations, changePercent, series]
+      properties:
+        evaluations: {type: integer, minimum: 0, nullable: true}
+        previousEvaluations: {type: integer, minimum: 0, nullable: true}
+        changePercent:
+          type: number
+          nullable: true
+          description: Percentage change, or null without coverage for both periods or a positive baseline.
+        partial: {type: boolean, description: Observed activity without full coverage.}
+        series: {$ref: '#/components/schemas/ActivitySeries'}
+    OrganizationActivityReport:
+      type: object
+      required: [days, from, to, previousFrom, previousTo, summary, data, pagination]
+      properties:
+        days: {type: integer, enum: [1, 7, 30]}
+        from: {type: string, description: UTC calendar date or 24h window timestamp}
+        to: {type: string, description: UTC calendar date or 24h window timestamp}
+        previousFrom: {type: string, description: UTC calendar date or 24h window timestamp}
+        previousTo: {type: string, description: UTC calendar date or 24h window timestamp}
+        summary:
+          allOf:
+            - {$ref: '#/components/schemas/ActivityMeasures'}
+            - type: object
+              required: [organizations, active, inactive, unavailable, previousSeries]
+              properties:
+                organizations: {type: integer, minimum: 0}
+                active: {type: integer, minimum: 0}
+                inactive: {type: integer, minimum: 0}
+                unavailable: {type: integer, minimum: 0}
+                previousSeries: {$ref: '#/components/schemas/ActivitySeries'}
+        data:
+          type: array
+          items:
+            allOf:
+              - {$ref: '#/components/schemas/ActivityMeasures'}
+              - type: object
+                required: [id, name, contracts, lastEvaluationAt, activity]
+                properties:
+                  id: {type: string}
+                  name: {type: string}
+                  icon: { $ref: '#/components/schemas/OrganizationIcon' }
+                  logo: { $ref: '#/components/schemas/OrganizationLogo' }
+                  contracts: {type: integer, minimum: 0}
+                  lastEvaluationAt: {type: string, format: date-time, nullable: true}
+                  activity: {type: string, enum: ['on', 'off', na]}
+        pagination:
+          type: object
+          required: [offset, limit, total, page, pages]
+          properties:
+            offset: {type: integer, minimum: 0}
+            limit: {type: integer, minimum: 1, maximum: 50}
+            total: {type: integer, minimum: 0}
+            page: {type: integer, minimum: 1}
+            pages: {type: integer, minimum: 1}
     SphereSignInSession:
       type: object
       required: [username, apiKey, role]
@@ -5759,6 +6244,9 @@ components:
     User:
       type: object
       properties:
+        identityAlias:
+          type: string
+          description: Current SCORETech username where available. Use username for existing SPACE API account references.
         username:
           $ref: '#/components/schemas/Username'
         apiKey:
@@ -5772,6 +6260,8 @@ components:
     Organization:
       type: object
       properties:
+        icon: { $ref: '#/components/schemas/OrganizationIcon' }
+        logo: { $ref: '#/components/schemas/OrganizationLogo' }
         id:
           type: string
           example: 507f1f77bcf86cd799439012
@@ -5781,6 +6271,9 @@ components:
         owner:
           type: string
           example: john_doe
+        ownerAlias:
+          type: string
+          description: Current SCORETech username of the owner, when available.
         default:
           type: boolean
           example: false
@@ -5791,6 +6284,9 @@ components:
             properties:
               username:
                 type: string
+              identityAlias:
+                type: string
+                description: Current SCORETech username of the member, when available.
               role:
                 type: string
                 enum: [OWNER, ADMIN, MANAGER, EVALUATOR]
@@ -6515,6 +7011,12 @@ components:
             resetTimestamp:
               description: Reset timestamp (only for renewable usage limits)
               $ref: '#/components/schemas/Date'
+            limit:
+              type: number
+              readOnly: true
+              description: Effective numeric quota when requested and available.
+            resetTimeStamp:
+              $ref: '#/components/schemas/Date'
             consumed:
               type: number
               description: Consumed quota for the usage limit
@@ -6953,6 +7455,36 @@ components:
                   $ref: '#/components/schemas/FieldValidationError'
 
   parameters:
+    ContractSearch:
+      name: search
+      in: query
+      description: Case-insensitive literal substring of the user's full name, username, email or user ID.
+      schema: { type: string, maxLength: 256 }
+    ContractService:
+      name: service
+      in: query
+      description: Exact service name, case-insensitive. All service, version, plan and addOn filters must match a single binding.
+      schema: { type: string, maxLength: 256 }
+    ContractVersionFilter:
+      name: version
+      in: query
+      description: Exact pricing version. Dots and their stored underscore representation are equivalent.
+      schema: { type: string, maxLength: 256 }
+    ContractPlan:
+      name: plan
+      in: query
+      description: Case-insensitive literal substring of the subscribed plan name.
+      schema: { type: string, maxLength: 256 }
+    ContractAddOn:
+      name: addOn
+      in: query
+      description: Case-insensitive literal substring of an add-on name on the subscription.
+      schema: { type: string, maxLength: 256 }
+    ContractStatus:
+      name: status
+      in: query
+      description: Active when the billing period includes the current instant (both boundaries inclusive).
+      schema: { type: string, enum: [active, inactive] }
     ContractOrganizationId:
       name: organizationId
       in: query

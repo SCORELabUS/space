@@ -90,7 +90,8 @@ class FeatureEvaluationService {
   async eval(
     userId: string,
     reqOrg: any,
-    options: FeatureEvalQueryParams
+    options: FeatureEvalQueryParams,
+    onDecision?: (decisions: Record<string,boolean>) => void
   ): Promise<
     | SimpleFeatureEvaluation
     | DetailedFeatureEvaluation
@@ -112,10 +113,11 @@ class FeatureEvaluationService {
       pricingContext,
       subscriptionContext,
       evaluationContext,
-      !options.details
+      !options.details,
+      onDecision
     );
 
-    await this.cacheService.set(featuresCacheKey(contract.organizationId, userId, 'eval'), evaluationResults, 3600, true); // Cache for 1 hour
+    await this.cacheService.set(featuresCacheKey(contract.organizationId, userId, 'eval', options.server), evaluationResults, 3600, true); // Cache for 1 hour
 
     // Step 3: Return appropriate response based on options
     return options.returnContexts
@@ -134,7 +136,7 @@ class FeatureEvaluationService {
     // cached under this userId is returned.
     const contract = await this.contractService.show(userId, reqOrg.id);
 
-    const tokenKey = featuresCacheKey(contract.organizationId, userId, 'pricingToken');
+    const tokenKey = featuresCacheKey(contract.organizationId, userId, 'pricingToken', options.server);
     const cachedToken = await this.cacheService.get(tokenKey);
 
     // Re-issue cached tokens after a signing-key rotation as well as a pause/resume.
@@ -212,9 +214,12 @@ class FeatureEvaluationService {
     // Resolve the contract within the caller's organization before anything
     // cached under this userId is returned.
     const { organizationId } = await this.contractService.show(userId, reqOrg.id);
-    const evaluationKey = featuresCacheKey(organizationId, userId, `eval.${featureId}`);
+    const evaluationKey = featuresCacheKey(organizationId, userId, `eval.${featureId}`, options.server);
 
-    await this.cacheService.del(featuresCacheKey(organizationId, userId, 'pricingToken'));
+    await Promise.all([
+      this.cacheService.del(featuresCacheKey(organizationId, userId, 'pricingToken')),
+      this.cacheService.del(featuresCacheKey(organizationId, userId, 'pricingToken', true)),
+    ]);
 
     if (options.revert) {
       // As before: the contract is checked (expired, renewals) before reverting.
@@ -467,7 +472,6 @@ class FeatureEvaluationService {
                 await this.cacheService.set(`pricing.url.${url}`, pricing, 3600, true);
               } catch (err) {
                 // Don't fail the pricing retrieval if cache set fails. Log for debugging.
-                // eslint-disable-next-line no-console
                 console.debug('Cache set failed for pricing.url.' + url, err);
               }
             }

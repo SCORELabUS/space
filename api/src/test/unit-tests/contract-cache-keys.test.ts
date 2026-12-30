@@ -71,3 +71,17 @@ describe('Contract cache keys', () => {
     expect(patterns.some(pattern => deletes(pattern, contractCacheKey(orgB, '42')))).toBe(false);
   });
 });
+
+it('isolates both modes from 1.9.1 while retaining invalidation at every scope', () => {
+  for (const suffix of ['eval', 'eval.calls-meetings', 'pricingToken']) {
+    const client = featuresCacheKey(orgA, '42', suffix);
+    const server = featuresCacheKey(orgA, '42', suffix, true);
+    expect(client).not.toBe(server);
+    for (const key of [client, server]) {
+      expect(key).not.toBe(`features.${orgA}.3432.${suffix}`);
+      expect(deletes(featuresCachePattern(orgA, '42'), key)).toBe(true);
+      expect(organizationContractCachePatterns(orgA).some(pattern => deletes(pattern, key))).toBe(true);
+      expect(deletes('features.*', key)).toBe(true);
+    }
+  }
+});

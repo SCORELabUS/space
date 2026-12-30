@@ -1,99 +1,122 @@
-import { motion } from 'framer-motion';
-import type { BillingPeriod } from '@/types/Subscription';
+import RestoreSubscription from './RestoreSubscription';
+import { FiClock } from 'react-icons/fi';
+import { subscriptions } from '../../lib/contracts';
+import type { Subscription } from '@/types/Subscription';
 
-interface Props {
-  billingPeriod?: BillingPeriod;
-  createdAt?: string;
+function dateText(value?: string) {
+  if (!value || !Number.isFinite(Date.parse(value))) return '—';
+  return new Date(value).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
 }
 
-export default function ContractBillingSection({ billingPeriod, createdAt }: Props) {
-  const formatDate = (dateString?: string) => {
-    if (!dateString) return 'N/A';
-    try {
-      return new Date(dateString).toLocaleDateString('en-US', {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-      });
-    } catch {
-      return dateString;
-    }
-  };
-
-  const isActive = () => {
-    if (!billingPeriod?.startDate || !billingPeriod?.endDate) return false;
-    const now = new Date();
-    const start = new Date(billingPeriod.startDate);
-    const end = new Date(billingPeriod.endDate);
-    return now >= start && now <= end;
-  };
-
-  const active = isActive();
-  const autoRenewal = billingPeriod?.autoRenewal ?? billingPeriod?.autoRenew ?? false;
-  const renewalDays = autoRenewal ? (billingPeriod?.renewalDays ?? 'N/A') : '-';
+export default function ContractBillingSection({
+  contract,
+  onSaved,
+}: {
+  contract: Subscription;
+  onSaved: () => void;
+}) {
+  const { billingPeriod: period, history = [] } = contract;
+  const start = Date.parse(period?.startDate ?? '');
+  const end = Date.parse(period?.endDate ?? '');
+  const now = Date.now();
+  const days = Math.ceil((end - now) / 86400000);
+  const renewal = period?.autoRenewal ?? period?.autoRenew;
+  const periods = [...history].sort(
+    (a, b) => Date.parse(b.startDate ?? '') - Date.parse(a.startDate ?? '')
+  );
+  const created = contract.createdAt ?? periods[periods.length - 1]?.startDate ?? period?.startDate;
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3, delay: 0.1 }}
-      className="bg-white dark:bg-gray-800 rounded-lg shadow p-6"
-    >
-      <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">Billing Information</h3>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div>
-          <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Status</label>
-          <div className="mt-1">
-            <span
-              className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-medium ${
-                active ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400' : 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400'
-              }`}
-            >
-              {active ? 'Active' : 'Inactive'}
-            </span>
+    <>
+      <section className="panel p-4 sm:p-5">
+        <h2>Billing</h2>
+        {end > start && (
+          <div className="period-progress">
+            <div>
+              <strong>
+                {now < start
+                  ? 'Scheduled'
+                  : now > end
+                    ? 'Period ended'
+                    : days + ' ' + (days === 1 ? 'day' : 'days') + ' left'}
+              </strong>
+              <span>{Math.ceil((end - start) / 86400000)}-day period</span>
+            </div>
+            <div className="usage-track" aria-hidden>
+              <div
+                className="distribution-bar"
+                style={{
+                  width: Math.max(0, Math.min(100, (100 * (now - start)) / (end - start))) + '%',
+                }}
+              />
+            </div>
           </div>
-        </div>
-
-        <div>
-          <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Created At</label>
-          <p className="text-gray-900 dark:text-white mt-1">{formatDate(createdAt)}</p>
-        </div>
-
-        {billingPeriod && (
-          <>
-            <div>
-              <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Start Date</label>
-              <p className="text-gray-900 dark:text-white mt-1">{formatDate(billingPeriod.startDate)}</p>
-            </div>
-
-            <div>
-              <label className="text-sm font-medium text-gray-500 dark:text-gray-400">End Date</label>
-              <p className="text-gray-900 dark:text-white mt-1">{formatDate(billingPeriod.endDate)}</p>
-            </div>
-
-            <div>
-              <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Auto Renewal</label>
-              <div className="mt-1">
-                <span
-                  className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-medium ${
-                    autoRenewal
-                      ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400'
-                      : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300'
-                  }`}
-                >
-                  {autoRenewal ? 'Enabled' : 'Disabled'}
-                </span>
-              </div>
-            </div>
-
-            <div>
-              <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Renewal Days</label>
-              <p className="text-gray-900 dark:text-white mt-1">{renewalDays}</p>
-            </div>
-          </>
         )}
-      </div>
-    </motion.div>
+        <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-3 text-right font-medium [&>dt]:text-left [&>dt]:font-normal [&>dt]:text-(--sub)">
+          {period?.period && (
+            <>
+              <dt>Period</dt>
+              <dd>{period.period}</dd>
+            </>
+          )}
+          <dt>Start date</dt>
+          <dd>{dateText(period?.startDate)}</dd>
+          <dt>End date</dt>
+          <dd>{dateText(period?.endDate)}</dd>
+          <dt>Auto-renewal</dt>
+          <dd>{renewal == null ? '—' : renewal ? 'Enabled' : 'Disabled'}</dd>
+          {renewal && (
+            <>
+              <dt>Renews every</dt>
+              <dd>
+                {period?.renewalDays == null
+                  ? '—'
+                  : period.renewalDays + (period.renewalDays === 1 ? ' day' : ' days')}
+              </dd>
+            </>
+          )}
+          <dt>Created</dt>
+          <dd>{dateText(created)}</dd>
+        </dl>
+      </section>
+      <section className="panel p-4 sm:p-5">
+        <h2>History</h2>
+        {periods.length === 0 ? (
+          <p className="mt-3 text-(--sub)">No previous billing periods.</p>
+        ) : (
+          <div className="mt-2 divide-y divide-(--rule)">
+            {periods.map((entry, index) => (
+              <details key={index}>
+                <summary className="cursor-pointer py-3 text-[13px] font-medium">
+                  <FiClock aria-hidden className="mr-2 inline text-(--sub)" />
+                  {dateText(entry.startDate)} – {dateText(entry.endDate)}
+                </summary>
+                <ul className="space-y-2 pb-3 text-[13px] text-(--sub)">
+                  {subscriptions({ ...entry, userContact: contract.userContact }).map(item => (
+                    <li className="wrap-anywhere" key={item.serviceName}>
+                      <strong className="text-(--ink)">{item.serviceName}</strong>
+                      {item.pricingVersion && ' v' + item.pricingVersion}
+                      {item.subscriptionPlan && ' · ' + item.subscriptionPlan.toUpperCase()}
+                      {Object.entries(item.subscriptionAddOns ?? {}).map(([addOn, units]) => (
+                        <span key={addOn}>
+                          {' '}
+                          · {addOn} × {units}
+                        </span>
+                      ))}
+                    </li>
+                  ))}
+                </ul>
+                <RestoreSubscription contract={contract} entry={entry} onSaved={onSaved} />
+              </details>
+            ))}
+          </div>
+        )}
+      </section>
+    </>
   );
 }

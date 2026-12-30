@@ -1,3 +1,5 @@
+import { favoriteOrganization } from '../types/models/Favorite';
+import { authProvider } from '../services/identity/config';
 import container from '../config/container';
 import UserService from '../services/UserService';
 import { USER_ROLES } from '../types/permissions';
@@ -17,6 +19,23 @@ class UserController {
     this.regenerateApiKey = this.regenerateApiKey.bind(this);
     this.changeRole = this.changeRole.bind(this);
   }
+
+  favorites = async (req: any, res: any) => {
+    res.set('Cache-Control', 'no-store');
+    if (!req.user?.id) return res.sendStatus(403);
+    try {
+      if (req.method === 'GET') return res.json(await this.userService.favorites(req.user));
+      const { operation, favorite } = req.body ?? {};
+      const orgId = favoriteOrganization(favorite);
+      if (!orgId || !['add', 'remove'].includes(operation)) return res.sendStatus(400);
+      const items = await this.userService.editFavorite(req.user, orgId, favorite, operation === 'add');
+      if (!items) return res.sendStatus(403);
+      if (operation === 'add' && !items.some(item => item.path === favorite.path)) return res.sendStatus(409);
+      return res.json(items);
+    } catch {
+      return res.status(503).json({ error: 'Favorites temporarily unavailable.' });
+    }
+  };
 
   async create(req: any, res: any) {
     try {
@@ -39,6 +58,7 @@ class UserController {
   }
 
   async authenticate(req: any, res: any) {
+    if (authProvider() === 'scoretech') return res.status(403).json({ error: 'Use SCORETech Identity to sign in' });
     try {
       const { username, password } = req.body;
       const user = await this.userService.authenticate(username, password);
@@ -56,7 +76,12 @@ class UserController {
       }
 
       const user = await this.userService.findByUsername(req.user.username, req.user);
-      res.json({ username: user.username, role: user.role });
+      res.json({
+        username: user.username,
+        role: user.role,
+        displayName: req.user.displayName,
+        identityAlias: req.user.identityAlias,
+      });
     } catch (err: any) {
       res.status(500).send({ error: err.message });
     }
@@ -64,9 +89,8 @@ class UserController {
 
   async getAll(req: any, res: any) {
     try {
-      let { q, limit, offset } = req.query;
-
-      q = q ?? '';
+      const { limit, offset } = req.query;
+      const q = req.query.q ?? '';
 
       if (!req.user){
         return res.status(401).send({ error: 'Authentication required' });

@@ -23,6 +23,10 @@ const loadFileRoutes = function (app: express.Application) {
     .route(`${baseUrl}/users/me`)
     .get(userController.getCurrentUser);
 
+  app.route(baseUrl + '/users/me/favorites')
+    .get(userController.favorites)
+    .patch(userController.favorites);
+
   // Protected routes (require API Key and appropriate permissions)
   app
     .route(`${baseUrl}/users`)

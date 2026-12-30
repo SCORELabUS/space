@@ -1,3 +1,4 @@
+import { resolveExpression } from './resolveExpression';
 import { LeanContract, UsageLevel } from '../../types/models/Contract';
 import { EvaluationContext, PricingContext, SubscriptionContext } from '../../types/models/FeatureEvaluation';
 import { LeanAddOn, LeanPlan, LeanPricing } from '../../types/models/Pricing';
@@ -145,20 +146,16 @@ function getFeatureEvaluationExpressionsByService(
     evaluationExpressionsByService[serviceName] = {};
 
     for (const feature of Object.values(pricing.features)) {
-      if (!feature.expression && !feature.serverExpression) {
-        console.warn(
-          `[WARNING] Feature ${feature.name} has no expression defined! It will always be evaluated as false`
-        );
-
+      const expression = resolveExpression(feature, pricing.usageLimits, server);
+      if (!expression) {
+        const reason = feature.valueType === 'BOOLEAN'
+          ? 'a feature or limit name cannot be safely quoted'
+          : `${feature.valueType} has no general rule for deciding access`;
+        console.warn(`[WARNING] Feature ${feature.name} needs an explicit expression because ${reason}.`);
         continue;
       }
 
-      const featureKey = feature.name;
-      let expressionToUse = server && feature.serverExpression 
-        ? (feature.serverExpression ?? feature.expression!) 
-        : feature.expression!;
-      
-      expressionToUse = expressionToUse
+      const expressionToUse = expression
         // Replace subscriptionContext['keyName'] with subscriptionContext['serviceName-keyName']
         .replace(/subscriptionContext\['([^']+)'\]/g, (match, key) => 
           `subscriptionContext['${serviceName.toLowerCase()}-${key}']`)
@@ -169,7 +166,7 @@ function getFeatureEvaluationExpressionsByService(
         .replace(/pricingContext\['usageLimits'\]\['([^']+)'\]/g, (match, key) => 
           `pricingContext['usageLimits']['${serviceName.toLowerCase()}-${key}']`);
 
-      evaluationExpressionsByService[serviceName][featureKey] = expressionToUse;
+      evaluationExpressionsByService[serviceName][feature.name] = expressionToUse;
     }
   }
 

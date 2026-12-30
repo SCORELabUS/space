@@ -1,9 +1,34 @@
+import type { Favorite } from '../../../types/models/Favorite';
 import bcrypt from 'bcryptjs';
 import mongoose, { Document, Schema } from 'mongoose';
 import { generateUserApiKey, hashPassword } from '../../../utils/users/helpers';
 import { UserRole, USER_ROLES } from '../../../types/permissions';
 
+const identitySchema = new Schema({
+  issuer: { type: String, required: true },
+  subject: { type: String, required: true },
+}, { _id: false });
+
+export const scoretechIdentityIndex = { 'scoretechIdentity.issuer': 1, 'scoretechIdentity.subject': 1 } as const;
+export const scoretechIdentityIndexOptions = {
+  name: 'unique_scoretech_identity',
+  unique: true,
+  partialFilterExpression: { 'scoretechIdentity.issuer': { $type: 'string' }, 'scoretechIdentity.subject': { $type: 'string' } },
+};
+
+export const scoretechEmailIndex = { scoretechEmail: 1 } as const;
+export const scoretechEmailIndexOptions = {
+  name: 'unique_scoretech_email',
+  unique: true,
+  partialFilterExpression: { scoretechEmail: { $type: 'string' } },
+};
+
 const userSchema = new Schema({
+  favorites: {
+    type: [new Schema({ path: String, label: String, type: { type: String } }, { _id: false })],
+    select: false,
+    default: undefined,
+  },
   username: {
     type: String,
     required: true,
@@ -12,12 +37,15 @@ const userSchema = new Schema({
   password: {
     type: String,
     minlength: 5,
-    required: function(this: { sphereIdentity?: unknown }) { return !this.sphereIdentity; },
+    required: function(this: { sphereIdentity?: unknown; scoretechIdentity?: unknown }) { return !this.sphereIdentity && !this.scoretechIdentity; },
   },
   sphereIdentity: {
-    type: new Schema({ issuer: { type: String, required: true }, subject: { type: String, required: true } }, { _id: false }),
+    type: identitySchema,
     select: false,
   },
+  scoretechIdentity: { type: identitySchema, select: false },
+  scoretechEmail: { type: String, select: false },
+  identityAlias: { type: String },
   apiKey: {
     type: String,
     unique: true,
@@ -37,6 +65,8 @@ const userSchema = new Schema({
       delete resultObject.__v;
       delete resultObject.password;
       delete resultObject.sphereIdentity;
+      delete resultObject.scoretechIdentity;
+      delete resultObject.scoretechEmail;
       return resultObject;
     }
   }
@@ -46,6 +76,9 @@ userSchema.index({ 'sphereIdentity.issuer': 1, 'sphereIdentity.subject': 1 }, {
   name: 'unique_sphere_identity', unique: true,
   partialFilterExpression: { 'sphereIdentity.issuer': { $type: 'string' }, 'sphereIdentity.subject': { $type: 'string' } },
 });
+
+userSchema.index(scoretechIdentityIndex, scoretechIdentityIndexOptions);
+userSchema.index(scoretechEmailIndex, scoretechEmailIndexOptions);
 
 // Verify password method
 userSchema.methods.verifyPassword = async function(password: string) {
@@ -71,9 +104,13 @@ userSchema.pre('save', async function(next) {
 });
 
 export interface UserDocument extends Document {
+  favorites?: Favorite[];
   username: string;
   password?: string;
   sphereIdentity?: { issuer: string; subject: string };
+  scoretechIdentity?: { issuer: string; subject: string };
+  scoretechEmail?: string;
+  identityAlias?: string;
   apiKey: string;
   role: UserRole;
   verifyPassword: (password: string) => Promise<boolean>;

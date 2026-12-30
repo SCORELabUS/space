@@ -1,92 +1,132 @@
- import { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
+import { getOrganizationActivity, type ActivityRow } from '@/api/organizations/activity';
+import { activityQuery } from '@/components/organizations/activityQuery';
+import { workspaceUrl } from '@/lib/navigation';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
+import { FiRefreshCw, FiArrowRight } from 'react-icons/fi';
 import useAuth from '@/hooks/useAuth';
 import { getApiCallsStats, getEvaluationsStats } from '@/api/dashboardApi';
 import LineChartCard from '@/components/LineChartCard';
 
+type WeeklyData = { labels: string[]; data: number[] };
+
 export default function InstanceMonitoringPage() {
   const { user } = useAuth();
-  const [stats, setStats] = useState({
-    apiCalls: undefined as { labels: string[]; data: number[] } | undefined,
-    evaluations: undefined as { labels: string[]; data: number[] } | undefined,
-  });
+  const [stats, setStats] = useState<{ apiCalls?: WeeklyData; evaluations?: WeeklyData }>({});
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    const update = () => {
+      if (!document.hidden && navigator.onLine) setRefresh(n => n + 1);
+    };
+    const interval = setInterval(update, 60000);
+    window.addEventListener('online', update);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('online', update);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, []);
+  const [stale, setStale] = useState(false);
+  const [top, setTop] = useState<ActivityRow[]>([]);
+  useEffect(() => {
+    const controller = new AbortController();
+
+    getOrganizationActivity(
+      user.apiKey,
+      activityQuery(new URLSearchParams('sort=eval&order=desc&activity=on&limit=5')),
+      controller.signal
+    )
+      .then(report => {
+        if (report.summary && !controller.signal.aborted) setTop(report.data.slice(0, 3));
+      })
+      .catch(() => {
+        /* The directory link remains available independently. */
+      });
+    return () => controller.abort();
+  }, [user.apiKey, refresh]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    let mounted = true;
+    let active = true;
     setLoading(true);
-    Promise.all([
-      getApiCallsStats(user.apiKey),
-      getEvaluationsStats(user.apiKey),
-    ]).then(([apiCalls, evaluations]) => {
-      if (mounted) {
-        setStats({ apiCalls, evaluations });
+    Promise.allSettled([getApiCallsStats(user.apiKey), getEvaluationsStats(user.apiKey)]).then(
+      ([calls, evaluations]) => {
+        if (!active) return;
+        setStale(calls.status === 'rejected' || evaluations.status === 'rejected');
+        setStats(previous => ({
+          apiCalls: calls.status === 'fulfilled' ? calls.value : previous.apiCalls,
+          evaluations:
+            evaluations.status === 'fulfilled' ? evaluations.value : previous.evaluations,
+        }));
         setLoading(false);
       }
-    });
+    );
     return () => {
-      mounted = false;
+      active = false;
     };
-  }, [user.apiKey]);
+  }, [user.apiKey, refresh]);
 
   return (
-    <div className="max-w-7xl mx-auto py-10 px-4 md:px-0">
-      <motion.div
-        initial={{ opacity: 0, y: -20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5 }}
-        className="mb-8"
-      >
-        <h1 className="text-3xl font-bold text-indigo-800 dark:text-gray-100 mb-2">
-          Instance Monitoring
-        </h1>
-        <p className="text-sm text-gray-500 dark:text-gray-400">
-          Monitor SPACE instance usage and activity metrics
+    <>
+      <div className="page-heading">
+        <div>
+          <h1>Monitoring</h1>
+          <p>
+            Last 7 days in UTC, including today so far. API calls exclude health checks and
+            analytics.
+          </p>
+        </div>
+        <button
+          className="btn btn-secondary cursor-pointer"
+          disabled={loading}
+          onClick={() => setRefresh(n => n + 1)}
+        >
+          <FiRefreshCw />
+          Refresh
+        </button>
+      </div>
+      {stale && (
+        <p className="panel mb-4 p-4" role="status">
+          Some metrics may be out of date. Retrying automatically.
         </p>
-      </motion.div>
-
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.1 }}
-        className="grid grid-cols-1 lg:grid-cols-2 gap-6"
-      >
+      )}
+      <div className="grid gap-5 xl:grid-cols-2">
         <LineChartCard
-          title="API calls (last 7 days)"
+          title="API calls"
           labels={stats.apiCalls?.labels ?? []}
           data={stats.apiCalls?.data ?? []}
-          color="indigo"
           loading={loading}
         />
         <LineChartCard
-          title="Evaluations completed (last 7 days)"
+          title="Completed evaluations"
           labels={stats.evaluations?.labels ?? []}
           data={stats.evaluations?.data ?? []}
-          color="blue"
           loading={loading}
         />
-      </motion.div>
-
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.5, delay: 0.2 }}
-        className="mt-8 p-4 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg"
-      >
-        <div className="flex items-start gap-3">
-          <svg className="w-5 h-5 text-blue-600 dark:text-blue-400 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
-          <div>
-            <h3 className="text-sm font-semibold text-blue-900 dark:text-blue-100 mb-1">
-              Admin Access
-            </h3>
-            <p className="text-sm text-blue-700 dark:text-blue-300">
-              This page is only accessible to users with ADMIN role. The metrics shown are instance-wide and include all organizations.
-            </p>
-          </div>
-        </div>
-      </motion.div>
-    </div>
+      </div>
+      {top.length > 0 && (
+        <section className="panel mt-5 p-5">
+          <h2>Most active organizations</h2>
+          <p className="mb-2 text-sm text-(--sub)">
+            Completed evaluations · 7 full UTC days through yesterday
+          </p>
+          {top.map(item => (
+            <Link
+              key={item.id}
+              className="flex cursor-pointer items-center gap-3 border-t border-(--rule) py-3 hover:text-(--brand)"
+              to={workspaceUrl(item.id, '/')}
+            >
+              <span className="flex-1 truncate">{item.name}</span>
+              <strong>{item.evaluations?.toLocaleString('en')}</strong>
+              <FiArrowRight />
+            </Link>
+          ))}
+        </section>
+      )}
+      <Link className="text-link mt-4 cursor-pointer" to="/organizations">
+        Compare organizations by completed evaluations <FiArrowRight />
+      </Link>
+    </>
   );
 }

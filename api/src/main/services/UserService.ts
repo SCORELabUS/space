@@ -1,4 +1,8 @@
+import type { Favorite } from '../types/models/Favorite';
+import { randomBytes } from 'node:crypto';
+import { scoretechAlias } from './identity/scoretechAlias';
 import container from '../config/container';
+import { authProvider } from './identity/config';
 import UserRepository from '../repositories/mongoose/UserRepository';
 import { LeanUser } from '../types/models/User';
 import { UserRole, USER_ROLES } from '../types/permissions';
@@ -32,13 +36,13 @@ class UserService {
 
   async getUsers(reqUser: LeanUser, query: string = '', limit: number = 10, offset: number = 0): Promise<LeanUser[]> {
     
-    const users = await this.userRepository.find(query.trim(), limit, offset);
+    const users = await this.userRepository.find(query.trim(), limit, offset, authProvider() === 'scoretech');
 
     return users.map(user => this.sanitizeUserForRequester(user, reqUser, user.username));
   }
 
   async countUsers(query: string = '') {
-    return this.userRepository.count(query.trim());
+    return this.userRepository.count(query.trim(), authProvider() === 'scoretech');
   }
 
   async findByUsername(username: string, reqUser: LeanUser): Promise<LeanUser> {
@@ -47,6 +51,20 @@ class UserService {
       throw new Error('INVALID DATA: User not found');
     }
     return this.sanitizeUserForRequester(user, reqUser, username);
+  }
+
+  favorites(user: LeanUser) {
+    return this.userRepository.favorites(user.id);
+  }
+
+  async editFavorite(user: LeanUser, orgId: string, favorite: Favorite, add: boolean) {
+    if (add) {
+      const org = await this.organizationService.findById(orgId);
+      if (!org || (user.role !== 'ADMIN' && org.owner !== user.username &&
+          !org.members.some(member => member.username === user.username))) return null;
+    }
+    const { path, label, type } = favorite;
+    return this.userRepository.editFavorite(user.id, { path, label: label.trim(), type }, add);
   }
 
   async findByApiKey(apiKey: string) {
@@ -58,7 +76,32 @@ class UserService {
   }
 
   async createFederated(username: string, issuer: string, subject: string) {
-    const user = await this.userRepository.create({ username, sphereIdentity: { issuer, subject }, role: 'USER' });
+    return this.createFederatedProfile({ username, sphereIdentity: { issuer, subject } });
+  }
+
+  async createScoretechProfile(issuer: string, subject: string, email: string) {
+    const alias = scoretechAlias(email);
+    const profile = { scoretechIdentity: { issuer, subject }, scoretechEmail: email, identityAlias: alias };
+    try {
+      return await this.createFederatedProfile({ ...profile, username: alias });
+    } catch (error) {
+      if (!error || typeof error !== 'object' || !('code' in error) || error.code !== 11000
+        || !('keyPattern' in error) || (error.keyPattern as { username?: number } | undefined)?.username !== 1) {
+        throw error;
+      }
+      const suffix = randomBytes(5).toString('hex');
+      return this.createFederatedProfile({ ...profile, username: alias.slice(0, 19) + '-' + suffix });
+    }
+  }
+
+  private async createFederatedProfile(profile: {
+    username: string;
+    sphereIdentity?: { issuer: string; subject: string };
+    scoretechIdentity?: { issuer: string; subject: string };
+    scoretechEmail?: string;
+    identityAlias?: string;
+  }) {
+    const user = await this.userRepository.create({ ...profile, role: 'USER' });
     try {
       await this.organizationService.create({ name: `${user.username}'s Organization`, owner: user.username, default: true }, user);
     } catch (error) {
@@ -69,6 +112,9 @@ class UserService {
   }
 
   async create(userData: any, creatorData: LeanUser) {
+    if (authProvider() === 'scoretech') {
+      throw new Error('PERMISSION ERROR: User registration is managed by SCORETech Identity.');
+    }
     // Federated identities are server-managed and cannot be set through generic user writes.
     userData = { username: userData.username, password: userData.password, role: userData.role };
 
@@ -99,6 +145,14 @@ class UserService {
 
   async update(username: string, userData: any, creatorData: LeanUser) {
     userData = Object.fromEntries(Object.entries(userData).filter(([key]) => ['username', 'password', 'role'].includes(key)));
+    if (authProvider() === 'scoretech') {
+      if ('username' in userData || 'password' in userData) {
+        throw new Error('PERMISSION ERROR: Sign-in credentials are managed by SCORETech Identity.');
+      }
+      if (creatorData?.role !== 'ADMIN') {
+        throw new Error('PERMISSION ERROR: Only admins can change SPACE roles.');
+      }
+    }
 
     
     if (creatorData && (creatorData.role !== 'ADMIN' && userData.role === 'ADMIN')) {
@@ -206,6 +260,9 @@ class UserService {
   }
 
   async destroy(username: string, reqUser: LeanUser) {
+    if (authProvider() === 'scoretech') {
+      throw new Error('PERMISSION ERROR: User accounts are managed by SCORETech Identity.');
+    }
     // Comprobar si el usuario a eliminar es admin
     const user = await this.userRepository.findByUsername(username);
     if (!user) {

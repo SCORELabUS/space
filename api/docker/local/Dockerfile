@@ -1,30 +1,33 @@
-# Use an official Node.js runtime as the base image
-FROM node:21.1-slim
+# syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+# Edit docker/release/Dockerfile and refresh the standalone copies (docs/build-deploy.md).
+ARG NODE_IMAGE=node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
 
-# Set the working directory in the container
+# TypeScript produces the same JS for amd64 and arm64. Compile on the build host.
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS build
 WORKDIR /usr/src/server
+RUN npm install -g pnpm@10.9.0 --no-audit --no-fund
+COPY package.json pnpm-lock.yaml ./
+RUN --mount=type=cache,id=space-api-pnpm,target=/pnpm/store \
+    pnpm install --frozen-lockfile --store-dir=/pnpm/store
 
-# Install pnpm globally
-RUN npm install -g pnpm@9
+# Flatten src/main to keep dist/index.js and the ESM route loader in sync.
+COPY tsconfig.json ./
+COPY src/main ./src
+RUN pnpm run build && pnpm exec tsc-alias --project ./tsconfig.json --resolve-full-paths
 
-# Copy package.json and ./pnpm-lock.yaml to the container
-COPY ./package.json .
-COPY ./pnpm-lock.yaml .
+# Resolve runtime dependencies for the target, independently of application edits.
+FROM ${NODE_IMAGE} AS dependencies
+WORKDIR /usr/src/server
+RUN npm install -g pnpm@10.9.0 --no-audit --no-fund
+COPY package.json pnpm-lock.yaml ./
+RUN --mount=type=cache,id=space-api-pnpm,target=/pnpm/store \
+    pnpm install --prod --frozen-lockfile --store-dir=/pnpm/store
 
-# Install Node.js dependencies
-RUN pnpm install 
-
-# Copy the rest of the application source code to the container
-RUN mkdir src
-COPY ./src/main ./src
-
-# Copy tsconfig.json to the container
-COPY ./tsconfig.json .
-
-# Build your application
-RUN pnpm run build --project tsconfig.json
-# Arregla los imports relativos en la salida ESM usando tsc-alias
-RUN pnpx tsc-alias --project="./tsconfig.json" --resolve-full-paths
-
-# Specify the command to start the server
-CMD [ "node", "dist/index.js"]
+FROM ${NODE_IMAGE} AS compose
+WORKDIR /usr/src/server
+ENV NODE_ENV=production
+COPY --from=dependencies /usr/src/server/node_modules ./node_modules
+COPY --from=build /usr/src/server/dist ./dist
+COPY package.json ./
+EXPOSE 3000
+CMD ["node", "dist/index.js"]
