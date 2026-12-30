@@ -25,9 +25,10 @@ SPACE is a modular platform for managing users, services, contracts, and pricing
 2. **Clone the repository & run the application:**
 
    ```sh
-   git clone https://github.com/Alex-GF/space.git
+   git clone https://github.com/SCORELabUS/space.git
    cd space
-   docker compose -f ./docker/local/docker-compose.yml up -d
+   cp .env.template .env
+   docker compose --env-file .env -f docker/local/docker-compose.yml up -d
    ```
 
    This will launch MongoDB, Redis, the backend API, the frontend client, and Nginx as a reverse proxy.
@@ -47,11 +48,9 @@ and you will be redirected to this page:
 
 ## Instance Configuration
 
-In many cases, you may want to configure your SPACE instance to meet your specific needs while protecting your business secrets.
+Edit the root `.env` before first startup. Change the administrator and MongoDB credentials and generate passwords with `openssl rand -hex 32`. Existing MongoDB volumes keep their original credentials. Leave `BASE_PATH` empty for the root URL or set it to `/space` for a subpath. Rebuild with `docker compose --env-file .env -f docker/local/docker-compose.yml up -d --build` after changing frontend build settings.
 
-To do so, you can modify the environments of both the **server and client services** within the `docker-compose.yml` file that is located in the root directory of the repository.
-
-The full documentation for each environment can be located in the corresponding `.env.example` files in the `api/` and `frontend/` directories, respectively.
+See [feature evaluation](./docs/feature-evaluation.md) for the default access rules introduced in 1.10.
 
 > [!CAUTION]
 > Pricing tokens are signed with an ES256 key whose public part SPACE publishes at `/api/v1/.well-known/jwks.json`, so your services verify tokens with public keys only ([docs/pricing-tokens.md](./docs/pricing-tokens.md)). The docker compose files generate that key on first start and keep it in the `space-keys` volume: keep (and back up) that volume, or provide your own key with `PRICING_TOKEN_PRIVATE_KEY` / `PRICING_TOKEN_PRIVATE_KEY_FILE` (`openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out pricing-token-key.pem`). Outside development SPACE refuses to start without a key. `JWT_SECRET` and `JWT_SALT` only sign tokens in the deprecated `PRICING_TOKEN_ALG=HS256` mode; if you use it, change both, since anyone who knows them can mint valid tokens for any user.
@@ -61,7 +60,7 @@ The full documentation for each environment can be located in the corresponding 
 1. **Clone the repository**
 
 ```sh
-git clone https://github.com/Alex-GF/space.git
+git clone https://github.com/SCORELabUS/space.git
 cd space
 ```
 

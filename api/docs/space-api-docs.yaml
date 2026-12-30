@@ -68,6 +68,17 @@ info:
     - **Org Key (scope)**: Requires Organization API Key with specified scope
     - **Org Members (role)**: Requires User API key. If the key does not have ADMIN role, the user must be a member of the organization and have –at least– the specified role.
 
+    ## Feature evaluation
+
+    Individual and bulk evaluations and pricing tokens use the first nonblank rule.
+    With `server=true`, try `serverExpression`, then `expression`, then inference.
+    Otherwise try `expression`, then inference. Explicit rules completely replace inference.
+    For BOOLEAN features SPACE requires the plan or add-ons to enable the feature and
+    consumption to be strictly below every linked NUMERIC limit with a period or
+    `trackable: true`. Untracked limits have no usage level and are ignored.
+    TEXT and NUMERIC features without a rule return `PARSE_ERROR` individually
+    and are omitted from bulk results and tokens.
+
     ## Usage limits and consumption
 
     `POST /features/{userId}/{featureId}` with an expected consumption (body: usage limit id -> amount, for
