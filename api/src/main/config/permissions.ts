@@ -27,6 +27,7 @@ export const ROUTE_PERMISSIONS: RoutePermission[] = [
   { path: '/auth/identity/connection', methods: ['GET'], isPublic: true },
   { path: '/auth/identity/start', methods: ['POST'], isPublic: true },
   { path: '/auth/identity/callback', methods: ['GET'], isPublic: true },
+  { path: '/auth/identity/avatar', methods: ['GET'], isPublic: true },
   { path: '/auth/identity/logout', methods: ['POST'], isPublic: true },
   { path: '/auth/sphere/status', methods: ['GET'], isPublic: true },
   { path: '/auth/sphere/start', methods: ['POST'], isPublic: true },

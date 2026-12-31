@@ -368,7 +368,7 @@ info:
   contact:
     email: agarcia29@us.es
     name: SPACE Support
-  version: 2.0.0
+  version: 2.0.1
   license:
     name: MIT License
     url: https://opensource.org/licenses/MIT
@@ -719,6 +719,33 @@ paths:
           description: SCORETech sign-in is disabled
         '429':
           description: Too many requests
+  /auth/identity/avatar:
+    get:
+      summary: Read the signed-in user's shared SCORETech avatar
+      description: Requires the application's HttpOnly Identity session cookie. Returns only this session's avatar, with Cache-Control no-store. Disabled in local mode.
+      responses:
+        '200':
+          description: The current account and an optional design or inline WebP photo
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  account: { type: string }
+                  avatar:
+                    type: object
+                    nullable: true
+                    properties:
+                      kind: { type: string, enum: [photo, icon, initials, preset] }
+                      assetId: { type: string }
+                      backgroundColor: { type: string }
+                      foregroundColor: { type: string }
+                      imageUrl: { type: string, description: Inline WebP data URI }
+        '401': { description: No active Identity session }
+        '403': { description: Invalid origin }
+        '404': { description: Local authentication }
+        '503': { description: Identity unavailable }
+
   /auth/identity/logout:
     post:
       summary: End the current SPACE browser session in managed mode

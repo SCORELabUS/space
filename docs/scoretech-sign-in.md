@@ -17,6 +17,18 @@ On the SPACE OIDC client set the Keycloak client attribute
 the sidebar and picks up edits during session renewal. SPACE assigns its own
 roles and organization permissions.
 
+## Account avatar
+
+With `AUTH_PROVIDER=scoretech`, edit SPACE in Identity Admin → Applications.
+Under **User data shared with this application**, preserve the fields already in use
+(in particular Email and Display name) and enable **Avatar design** and **Uploaded
+avatar photo**. Sign out and back in. The sidebar and Settings read the current
+account through `GET /api/v1/auth/identity/avatar` on focus and every minute while
+visible. The backend uses the issuer's gateway and the existing proxy settings.
+Design and permission changes apply on session renewal. No storage URLs or
+Identity credentials reach the browser. Local and legacy accounts retain their
+initials. No additional environment variable or database migration is required.
+
 ## Production Compose
 
 Deploy the API and frontend from the same revision. On the managed machine,

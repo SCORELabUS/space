@@ -2,6 +2,9 @@
 
 ![README HEADER](./images/readme-header.png)
 
+The signed-in account in the sidebar and Settings uses the [SCORETech Identity
+avatar](docs/scoretech-sign-in.md#account-avatar) when shared. Local accounts keep their initials.
+
 ## SPACE 2.0.0 event migration
 
 **Breaking change.** Upgrade clients before the server. Socket.IO now authenticates both

@@ -1,3 +1,4 @@
+import { IdentityAvatar } from '@/components/auth/identity-avatar/IdentityAvatar';
 import { useShortcuts } from '@/hooks/useShortcuts';
 import { Link } from 'react-router';
 import { FiX } from 'react-icons/fi';
@@ -56,9 +57,7 @@ export default function SettingsPage() {
         <section className="panel p-5">
           <h2>Account</h2>
           <div className="mt-5 flex items-center gap-3">
-            <span className="account-mark" aria-hidden="true">
-              {Array.from(name)[0]?.toUpperCase()}
-            </span>
+            <IdentityAvatar className="account-mark" fallback={Array.from(name)[0]?.toUpperCase()} />
             <div className="min-w-0">
               <p className="font-semibold">{name}</p>
               <p className="mt-1 text-(--sub)">

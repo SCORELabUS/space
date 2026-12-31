@@ -87,7 +87,7 @@ beforeEach(() => {
       .setProtectedHeader({ alg: 'RS256', kid: 'fixture' })
       .setIssuer(issuer).setSubject(returnedSubject).setAudience('space').setIssuedAt().setExpirationTime('5m')
       .sign(keys.privateKey);
-    return Response.json({ id_token: idToken, refresh_token: refresh ? 'rotated' : 'initial' });
+    return Response.json({ access_token: 'fixture-access', id_token: idToken, refresh_token: refresh ? 'rotated' : 'initial' });
   });
   service = new ScoretechIdentityService();
 });
@@ -110,6 +110,29 @@ function expireVerification() {
 }
 
 describe('SCORETech Identity in SPACE', () => {
+  it('binds photos to the active client and subject and drops revoked avatar grants', async () => {
+    profileClaims = { scoretech_avatar: { kind: 'photo', imageUrl: 'https://untrusted.invalid' } };
+    const { id } = await service.callback(await flow(), browser);
+    expect(await service.avatar('')).toBeNull();
+    const photo = { subject: returnedSubject, clientId: 'space', photo: 'UklGRgAAAABXRUJQ' };
+    for (const mismatch of [{ subject: 'someone-else' }, { clientId: 'someone-else' }]) {
+      mocks.fetch.mockResolvedValueOnce(Response.json({ ...photo, ...mismatch }));
+      expect((await service.avatar(id))?.avatar).toBeNull();
+    }
+    mocks.fetch.mockResolvedValueOnce(Response.json(photo));
+    expect(await service.avatar(id)).toEqual({
+      account: account.username, avatar: { kind: 'photo', imageUrl: 'data:image/webp;base64,UklGRgAAAABXRUJQ' },
+    });
+    expect(mocks.fetch).toHaveBeenLastCalledWith('https://identity.example/identity/api/account/v1/avatar',
+      expect.objectContaining({ redirect: 'error', headers: { Authorization: 'Bearer fixture-access' } }));
+    const icon = { kind: 'icon', assetId: 'avatar-9', foregroundColor: '#ffffff', backgroundColor: 'lime' };
+    for (const design of [icon, { ...icon, backgroundColor: 'url(bad)' }, undefined]) {
+      profileClaims.scoretech_avatar = design;
+      expireVerification();
+      expect((await service.avatar(id))?.avatar).toEqual(design === icon ? icon : null);
+    }
+  });
+
   it('defaults to local and uses the public proxy prefix in the callback', () => {
     expect(authProvider()).toBe('local');
     expect(identityConfig().callback).toBe('https://space.example/space/api/v1/auth/identity/callback');
