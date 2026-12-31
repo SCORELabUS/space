@@ -206,7 +206,7 @@ describe('Event ids', function () {
 
   it('the archive fallback novation and the pricing events carry them too', async function () {
     const contracts = collect(await connect());
-    const pricings = collect(await open('/pricings'));
+    const pricings = collect(await open('/pricings', url, { apiKey: allKey }));
     const contract = await createContract();
     const nextVersion = '2026.1.0';
 
@@ -231,9 +231,15 @@ describe('Event ids', function () {
 
     const ofService = (code: string) => (e: Event) =>
       e.code === code && String(e.details.serviceName).toLowerCase() === serviceName;
-    for (const code of ['PRICING_CREATED', 'PRICING_ARCHIVED', 'PRICING_ACTIVED', 'SERVICE_DISABLED']) {
-      expectIds(await waitFor(pricings, ofService(code)));
-    }
+    await waitFor(pricings, ofService('SERVICE_DISABLED'));
+    expect(pricings.map(e => [e.code, e.details.pricingVersion])).toEqual([
+      ['PRICING_CREATED', nextVersion],
+      ['PRICING_ACTIVED', nextVersion],
+      ['PRICING_ARCHIVED', PETCLINIC_BASE_VERSION],
+      ['PRICING_ACTIVED', PETCLINIC_BASE_VERSION],
+      ['SERVICE_DISABLED', undefined],
+    ]);
+    for (const event of pricings) expectIds(event);
     const ids = [...contracts, ...pricings].map(e => e.eventId);
     expect(new Set(ids).size).toBe(ids.length);
   });

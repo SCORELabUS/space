@@ -404,12 +404,15 @@ tags:
     description: |
       WebSocket events (Socket.IO, path `/events`, transport `websocket`).
 
-      - Namespace `/pricings` (public): `message` events `{ code: PRICING_CREATED | PRICING_ARCHIVED |
+      - Namespace `/pricings` (authenticated since SPACE 2.0, same credentials and revocation as `/contracts`): `message` events `{ code: PRICING_CREATED | PRICING_ARCHIVED |
         PRICING_ACTIVED | SERVICE_DISABLED, eventId, occurredAt, details: { serviceName, pricingVersion? } }`.
-      - Namespace `/contracts` (authenticated): handshake `auth: { apiKey }` or an `x-api-key` header. Organization
+        Manual additions (file or URL) emit PRICING_CREATED then PRICING_ACTIVED.
+        SPHERE imports and changes of active version, restoring an archived version and re-enabling
+        a service emit PRICING_ACTIVED only. Archiving emits PRICING_ARCHIVED and disabling emits SERVICE_DISABLED.
+      - Authentication for both namespaces: handshake `auth: { apiKey }` or an `x-api-key` header. Organization
         API keys of any scope receive the events of their organization; user API keys must also send
         `auth.organizationId` of an organization they own or belong to (ADMIN users: any organization). Only events
-        of that organization are delivered, as `message` events
+        of that organization are delivered. The `/contracts` namespace sends `message` events
         `{ code: CONTRACT_CREATED | CONTRACT_NOVATED | CONTRACT_DELETED | CONTRACT_RENEWED, eventId, occurredAt,
         details: { userId, organizationId, contractVersion, services } }` (schema `ContractEvent`) (`contractVersion` is `null` for
         `CONTRACT_DELETED`; `services` are the contracted services). Events are emitted after the change is stored,
@@ -453,8 +456,8 @@ tags:
         stored, and `contractVersion` is an opaque hash, not a counter. For group novations, SPHERE synchronization
         and the contracts a partly rejected guarded group novation wrote, `details` are read again after the
         write, so their `contractVersion` may already be that of a later change.
-      - *Not every change is announced.* Consumption, usage level resets and user contact changes emit nothing
-        (they are not part of `contractVersion`). Renaming a service emits `CONTRACT_NOVATED` for affected
+      - *Not every change is announced.* Consumption and usage level resets emit nothing
+        (they are not part of `contractVersion`). Contact edits emit `CONTRACT_NOVATED` without changing the version hash. Renaming a service emits `CONTRACT_NOVATED` for affected
         contracts. When moving a service also moves a contract to the destination organization, it emits
         `CONTRACT_DELETED` in the source and `CONTRACT_CREATED` in the destination. A contract that stays in the
         source organization with its other services receives `CONTRACT_NOVATED` after removing the moved service.
@@ -5803,7 +5806,7 @@ paths:
     post:
       summary: Send test event (for testing)
       description: |
-        Sends a test `PRICING_ARCHIVED` event to every client of the `/pricings` namespace (used for testing
+        Sends a test `PRICING_ARCHIVED` event only to the selected organization on `/pricings` (used for testing
         purposes). Disabled (`404`) when `ENVIRONMENT=production` unless `ENABLE_TEST_EVENTS=true`.
 
         **Authentication**: Organization API Key with scope ALL | User API Key (ADMIN)
@@ -5812,6 +5815,12 @@ paths:
         - Events
       security:
         - ApiKeyAuth: []
+      parameters:
+        - in: query
+          name: organizationId
+          description: Required for ADMIN user keys. Organization keys always target their own organization.
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -5841,7 +5850,7 @@ paths:
                   message:
                     type: string
         '400':
-          description: serviceName and pricingVersion are required
+          description: Missing serviceName, pricingVersion or the ADMIN organizationId query parameter
         '401':
           description: API key missing
         '403':

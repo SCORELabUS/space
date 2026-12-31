@@ -29,7 +29,11 @@ const loadFileRoutes = (app: express.Application) => {
       return res.status(400).json({ error: 'The fields serviceName and pricingVersion are required' });
     }
     
-    eventController.emitPricingMessage(serviceName, pricingVersion);
+    const organizationId = req.org?.id ?? (req.user?.role === 'ADMIN' && req.query.organizationId);
+    if (typeof organizationId !== 'string' || !organizationId) {
+      return res.status(400).json({ error: 'An organizationId query parameter is required for ADMIN users' });
+    }
+    eventController.emitPricingMessage(serviceName, pricingVersion, organizationId);
     res.json({ success: true, message: 'Event sent successfully' });
   });
   

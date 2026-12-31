@@ -13,20 +13,19 @@ const ISO_8601_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 type Emitted = { namespace: string; room?: string; event: string; payload: any };
 
 const recorder = (emitted: Emitted[]) => {
-  const socket = {
+  const makeSocket = (namespace: string) => ({
     id: 'socket-1',
     data: { organizationId: 'org-1' },
     connected: true,
     emit: (event: string, payload: any) => emitted.push({
-      namespace: '/contracts', room: 'organization:org-1', event, payload,
+      namespace, room: 'organization:org-1', event, payload,
     }),
     disconnect() { this.connected = false; },
-  };
+  });
   const namespaces = new Map(['/contracts', '/pricings'].map(namespace => [namespace, {
-    sockets: new Map(namespace === '/contracts' ? [[socket.id, socket]] : []),
-    emit: (event: string, payload: any) => emitted.push({ namespace, event, payload }),
+    sockets: new Map([['socket-1', makeSocket(namespace)]]),
   }]));
-  return { socket, io: { of: (namespace: string) => namespaces.get(namespace)! } };
+  return { io: { of: (namespace: string) => namespaces.get(namespace)! } };
 };
 
 const contract = () => ({
@@ -60,9 +59,11 @@ describe('EventService event ids', () => {
   beforeEach(() => {
     service = new EventService();
     emitted = [];
-    const { io, socket } = recorder(emitted);
+    const { io } = recorder(emitted);
     (service as any).io = io;
-    (service as any).contractAuthorizers.set(socket, async () => 'org-1');
+    for (const channel of ['/contracts', '/pricings']) {
+      (service as any).authorizers.set(io.of(channel).sockets.get('socket-1'), async () => 'org-1');
+    }
   });
 
   it('adds eventId and occurredAt to every contract event, keeping code and details', async () => {
@@ -73,7 +74,7 @@ describe('EventService event ids', () => {
     service.emitContractEvent('CONTRACT_DELETED', contract(), { deleted: true });
     const after = Date.now();
     expect(emitted).toHaveLength(0);
-    await (service as any).contractDelivery;
+    await Promise.all(Object.values((service as any).delivery));
 
     expect(emitted.map(e => e.payload.code)).toEqual([
       'CONTRACT_CREATED',
@@ -97,19 +98,20 @@ describe('EventService event ids', () => {
     const persistedAt = new Date('2026-10-27T10:00:00.123Z');
 
     service.emitContractEvent('CONTRACT_NOVATED', contract(), { occurredAt: persistedAt });
-    await (service as any).contractDelivery;
+    await Promise.all(Object.values((service as any).delivery));
 
     expect(emitted[0].payload.occurredAt).toBe('2026-10-27T10:00:00.123Z');
   });
 
-  it('adds eventId and occurredAt to every pricing event, keeping code and details', () => {
+  it('adds eventId and occurredAt to every pricing event, keeping code and details', async () => {
     const before = Date.now();
-    service.emitPricingCreatedMessage('petclinic', '1.0.0');
-    service.emitPricingArchivedMessage('petclinic', '1.0.0');
-    service.emitPricingActivedMessage('petclinic', '1.0.0');
-    service.emitServiceDisabledMessage('petclinic');
+    service.emitPricingCreatedMessage('petclinic', '1.0.0', 'org-1');
+    service.emitPricingArchivedMessage('petclinic', '1.0.0', 'org-1');
+    service.emitPricingActivedMessage('petclinic', '1.0.0', 'org-1');
+    service.emitServiceDisabledMessage('petclinic', 'org-1');
     const after = Date.now();
 
+    await (service as any).delivery['/pricings'];
     expect(emitted.map(e => [e.namespace, e.event, e.payload.code])).toEqual([
       ['/pricings', 'message', 'PRICING_CREATED'],
       ['/pricings', 'message', 'PRICING_ARCHIVED'],
@@ -129,10 +131,10 @@ describe('EventService event ids', () => {
   it('gives every event its own id', async () => {
     for (let i = 0; i < 500; i++) {
       service.emitContractEvent('CONTRACT_NOVATED', contract());
-      service.emitPricingCreatedMessage('petclinic', String(i));
+      service.emitPricingCreatedMessage('petclinic', String(i), 'org-1');
     }
 
-    await (service as any).contractDelivery;
+    await Promise.all(Object.values((service as any).delivery));
     const ids = emitted.map(e => e.payload.eventId);
     expect(ids).toHaveLength(1000);
     expect(new Set(ids).size).toBe(1000);

@@ -47,10 +47,10 @@ describe('Contract events', function () {
   let serviceName: string;
   const sockets: Socket[] = [];
 
-  /** Connect to /contracts and resolve once connected, or reject with the connect error. */
-  const connect = (auth?: { apiKey?: string }, headers?: Record<string, string>) =>
+  /** Resolve once the selected namespace accepts the handshake. */
+  const connect = (auth?: { apiKey?: string; organizationId?: string }, headers?: Record<string, string>, channel = 'contracts') =>
     new Promise<Socket>((resolve, reject) => {
-      const socket = io(`${url}/contracts`, {
+      const socket = io(`${url}/${channel}`, {
         path: '/events',
         transports: ['websocket'],
         auth,
@@ -482,6 +482,7 @@ describe('Contract events', function () {
 
       const renewed = await waitFor(events, e => e.code === 'CONTRACT_RENEWED');
       expect(renewed.details.userId).toBe(contract.userContact.userId);
+      expect(events.map(event => event.code)).toEqual(['CONTRACT_CREATED', 'CONTRACT_RENEWED']);
     });
 
     it('never delivers events of another organization', async function () {
@@ -497,20 +498,58 @@ describe('Contract events', function () {
       expect(viaUser.filter(e => e.details.userId === contract.userContact.userId)).toEqual([]);
     });
 
-    it('does not change the public /pricings namespace', async function () {
-      const socket = io(`${url}/pricings`, { path: '/events', transports: ['websocket'], reconnection: false, forceNew: true });
-      sockets.push(socket);
-      await new Promise<void>((resolve, reject) => {
-        socket.once('connect', () => resolve());
-        socket.once('connect_error', reject);
-      });
-      expect(socket.connected).toBe(true);
+    it('announces contact changes without disclosing the new contact', async () => {
+      const contract = await createContract();
+      const events = collect(await connect({ apiKey: allKey }));
+      const id = contract.userContact.userId;
+      const usage = await request(app).post(`${baseUrl}/features/${id}/${serviceName}-pets`)
+        .set('x-api-key', allKey).send({ [`${serviceName}-maxPets`]: 1 }).expect(200);
+      expect(usage.body.eval).toBe(true);
+      await request(app).put(`${baseUrl}/contracts/${id}/userContact`)
+        .set('x-api-key', allKey).send({ username: 'renamed' }).expect(200);
+      const event = await waitFor(events, e => e.code === 'CONTRACT_NOVATED');
+      expect(event.details.userId).toBe(id);
+      expect(JSON.stringify(event)).not.toContain('renamed');
+      expect(events.map(e => e.code)).toEqual(['CONTRACT_NOVATED']);
+    });
+  });
+
+  describe('/pricings', () => {
+    const pricing = (apiKey?: string, organizationId?: string) =>
+      connect({ apiKey, organizationId }, undefined, 'pricings');
+
+    it('rejects absent, invalid and unauthorized credentials', async () => {
+      await expect(pricing()).rejects.toThrow(/API Key not found/);
+      await expect(pricing('org_invalid')).rejects.toThrow(/Invalid/);
+      await expect(pricing(member.apiKey)).rejects.toThrow(/organization/);
+      await expect(pricing(outsider.apiKey, organization.id)).rejects.toThrow(/member/);
+    });
+
+    it('isolates organizations and stops delivery after revocation or membership loss', async () => {
+      const key = await pricing(evaluationKey, otherOrganization.id);
+      const user = await pricing(member.apiKey, organization.id);
+      const mine = collect(key), memberEvents = collect(user), theirs = collect(await pricing(otherKey));
+      const service = container.resolve('eventService');
+      service.emitPricingActivedMessage('mine', '1', organization.id!);
+      service.emitServiceDisabledMessage('theirs', otherOrganization.id!);
+      await Promise.all([mine, memberEvents, theirs].map(events => waitFor(events, () => true)));
+      await container.resolve('organizationService').removeApiKey(organization.id!, evaluationKey, owner);
+      await container.resolve('organizationService').removeMember(organization.id!, member.username, owner);
+      await Promise.all([disconnected(key), disconnected(user)]);
+      await expect(pricing(evaluationKey)).rejects.toThrow();
+      service.emitServiceDisabledMessage('mine', organization.id!);
+      service.emitPricingArchivedMessage('theirs', '1', otherOrganization.id!);
+      await waitFor(theirs, e => e.code === 'PRICING_ARCHIVED');
+      expect(mine.map(e => e.code)).toEqual(['PRICING_ACTIVED']);
+      expect(memberEvents).toEqual(mine);
+      expect(theirs.map(e => e.code)).toEqual(['SERVICE_DISABLED', 'PRICING_ARCHIVED']);
     });
   });
 
   describe('POST /events/test-event', function () {
-    const testEvent = (key?: string) => {
+    const testEvent = (key?: string, organizationId?: string) => {
       const req = request(app).post(`${baseUrl}/events/test-event`);
+      if (organizationId) req.query({ organizationId });
       if (key) req.set('x-api-key', key);
       return req.send({ serviceName: 'svc', pricingVersion: '1.0' });
     };
@@ -520,7 +559,19 @@ describe('Contract events', function () {
       expect((await testEvent(evaluationKey)).status).toBe(403);
       expect((await testEvent(member.apiKey)).status).toBe(403);
       expect((await testEvent(allKey)).status).toBe(200);
-      expect((await testEvent(admin.apiKey)).status).toBe(200);
+      expect((await testEvent(admin.apiKey)).status).toBe(400);
+      expect((await testEvent(admin.apiKey, organization.id)).status).toBe(200);
+    });
+
+    it('scopes test events to the key or the explicit ADMIN target', async () => {
+      const mine = collect(await connect(undefined, { 'x-api-key': evaluationKey }, 'pricings'));
+      const other = collect(await connect({ apiKey: otherKey }, undefined, 'pricings'));
+      await testEvent(allKey, otherOrganization.id).expect(200);
+      await waitFor(mine, e => e.code === 'PRICING_ARCHIVED');
+      await testEvent(admin.apiKey, otherOrganization.id).expect(200);
+      await waitFor(other, e => e.code === 'PRICING_ARCHIVED');
+      expect(mine).toHaveLength(1);
+      expect(other).toHaveLength(1);
     });
 
     it('is disabled in production unless ENABLE_TEST_EVENTS=true', async function () {

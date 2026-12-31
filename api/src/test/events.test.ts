@@ -45,7 +45,7 @@ describe('Events API Test Suite', function () {
 
   beforeAll(async function () {
     app = await getApp();
-    socketClient = io(`ws://localhost:3000`, {
+    socketClient = io(`ws://127.0.0.1:${(app.address() as import("net").AddressInfo).port}`, {
       path: '/events',
       autoConnect: false, 
       transports: ['websocket'],
@@ -54,31 +54,18 @@ describe('Events API Test Suite', function () {
   });
 
   beforeEach(async () => {
-    // 1. Iniciamos conexión
-    pricingNamespace.connect();
-    
-    // 2. 🛑 ESPERAMOS explícitamente a que conecte antes de soltar el test
-    if (!pricingNamespace.connected) {
-        await new Promise<void>((resolve, reject) => {
-            const timer = setTimeout(() => reject(new Error('Connection timeout')), 1000);
-            pricingNamespace.once('connect', () => {
-                clearTimeout(timer);
-                resolve();
-            });
-            pricingNamespace.once('connect_error', (err) => {
-                clearTimeout(timer);
-                reject(err);
-            });
-        });
-    }
-
-    // 3. Crear datos
     testOwner = await createTestUser("USER");
     testAdmin = await createTestUser("ADMIN");
     testOrganization = await createTestOrganization(testOwner.username);
     testOrgApiKey = generateOrganizationApiKey();
     await addApiKeyToOrganization(testOrganization.id!, { key: testOrgApiKey, scope: "ALL"});
     testService = await createTestService(testOrganization.id);
+    pricingNamespace.auth = { apiKey: testOrgApiKey };
+    pricingNamespace.connect();
+    await new Promise<void>((resolve, reject) => {
+      pricingNamespace.once('connect', resolve);
+      pricingNamespace.once('connect_error', reject);
+    });
   });
 
   afterEach(async () => {
@@ -160,7 +147,9 @@ describe('Events API Test Suite', function () {
   describe('Pricing Creation Events', function () {
     it('Should emit event when uploading a new pricing file', async () => {
       // 1. Preparar escucha
-      const eventPromise = waitForPricingEvent(pricingNamespace, 'PRICING_CREATED');
+      const codes: string[] = [];
+      pricingNamespace.on('message', event => codes.push(event.code));
+      const eventPromise = waitForPricingEvent(pricingNamespace, 'PRICING_ACTIVED');
 
       // 2. Acción
       const pricingFilePath = await getRandomPricingFile(new Date().getTime().toString());
@@ -172,6 +161,7 @@ describe('Events API Test Suite', function () {
 
       // 3. Validación
       const data = await eventPromise;
+      expect(codes).toEqual(['PRICING_CREATED', 'PRICING_ACTIVED']);
       expect(data.details).toBeDefined();
     });
 

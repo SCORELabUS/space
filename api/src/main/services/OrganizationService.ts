@@ -306,7 +306,7 @@ class OrganizationService {
 
     // 4. Persistence
     await this.organizationRepository.updateMemberRole(organizationId, username, role);
-    await container.resolve('eventService').revalidateContractConnections();
+    await container.resolve('eventService').revalidateEventConnections();
   }
 
   async update(organizationId: string, updateData: any, reqUser: any): Promise<void> {
@@ -399,7 +399,7 @@ class OrganizationService {
       if ('logo' in changes && Object.keys(changes).length === 1 && changes.logo === (organization.logo ?? null)) return;
       await this.organizationRepository.update(organizationId, changes);
     } finally {
-      await container.resolve('eventService').revalidateContractConnections();
+      await container.resolve('eventService').revalidateEventConnections();
     }
   }
 
@@ -458,7 +458,7 @@ class OrganizationService {
 
     // 3. Execution
     await this.organizationRepository.removeApiKey(organizationId, apiKey);
-    await container.resolve('eventService').revalidateContractConnections();
+    await container.resolve('eventService').revalidateEventConnections();
   }
 
   async removeMember(organizationId: string, username: string, reqUser: any): Promise<void> {
@@ -503,7 +503,7 @@ class OrganizationService {
 
     // 3. Execute the atomic removal operation in the database
     await this.organizationRepository.removeMember(organizationId, username);
-    await container.resolve('eventService').revalidateContractConnections();
+    await container.resolve('eventService').revalidateEventConnections();
   }
 
   async destroy(organizationId: string, reqUser: any): Promise<void> {
@@ -528,7 +528,7 @@ class OrganizationService {
 
     await this.serviceService.prune(organizationId);
     await this.organizationRepository.delete(organizationId);
-    await container.resolve('eventService').revalidateContractConnections();
+    await container.resolve('eventService').revalidateEventConnections();
   }
 
   /**
@@ -537,7 +537,7 @@ class OrganizationService {
   async forceDelete(organizationId: string): Promise<void> {
     await this.serviceService.prune(organizationId);
     await this.organizationRepository.delete(organizationId);
-    await container.resolve('eventService').revalidateContractConnections();
+    await container.resolve('eventService').revalidateEventConnections();
   }
 
   /**
@@ -600,7 +600,7 @@ class OrganizationService {
         }
       }
     } finally {
-      await container.resolve('eventService').revalidateContractConnections();
+      await container.resolve('eventService').revalidateEventConnections();
     }
   }
 }

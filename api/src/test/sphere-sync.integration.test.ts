@@ -4,7 +4,7 @@ import mongoose from 'mongoose';
 import nock from 'nock';
 import fs from 'node:fs/promises';
 import { AsyncResource } from 'node:async_hooks';
-const mocks = vi.hoisted(() => ({ cache: { del: vi.fn(async () => {}), get: vi.fn(async () => null), set: vi.fn(async () => {}) }, events: { emitPricingActivedMessage: vi.fn(), emitServiceDisabledMessage: vi.fn() } }));
+const mocks = vi.hoisted(() => ({ cache: { del: vi.fn(async () => {}), get: vi.fn(async () => null), set: vi.fn(async () => {}) }, events: { emitPricingCreatedMessage: vi.fn(), emitPricingActivedMessage: vi.fn(), emitServiceDisabledMessage: vi.fn() } }));
 vi.mock('../main/config/container', async () => {
   const Repository = (await import('../main/repositories/mongoose/SphereSyncRepository')).default;
   return { default: { resolve: (key: string) => key === 'sphereSyncRepository' ? new Repository() : key === 'cacheService' ? mocks.cache : mocks.events } };
@@ -65,6 +65,15 @@ describe('SPHERE synchronization with isolated MongoDB', () => {
     remote([v(one, '1.0', yaml('1.0')), v(two, '2.0', text)], { [two]: text });
     await sync.enqueue('org', 'demo'); await sync.synchronize(String(service._id ?? service.id));
   }
+  it('announces only activation for a SPHERE link and subsequent synchronization', async () => {
+    const service = await create();
+    await update(service);
+    await update(service);
+    expect(mocks.events.emitPricingCreatedMessage).not.toHaveBeenCalled();
+    expect(mocks.events.emitPricingActivedMessage.mock.calls).toEqual([
+      [service.name, '1.0', 'org'], [service.name, '2.0', 'org'],
+    ]);
+  });
   it('imports only the target and forces it for new contracts', async () => {
     await create(); expect(await Pricing.countDocuments()).toBe(1);
     const sub = { contractedServices: { demo: 'different' } }; await enforceSpherePolicy('org', sub);

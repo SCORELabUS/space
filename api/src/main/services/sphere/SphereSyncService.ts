@@ -109,6 +109,7 @@ export default class SphereSyncService {
             target: version, revision: 1, status: 'ready', lastCheckedAt: new Date(), lastSyncedAt: new Date(), nextCheckAt: this.nextCheck(String(serviceId), config.pollIntervalMinutes ?? 5) } });
         persisted = true;
         await this.invalidate(created).catch(error => console.error('Initial cache invalidation failed', error.message));
+        container.resolve('eventService').emitPricingActivedMessage(name, version.version, organizationId);
         return { ...created, sphere: publicSphereSource(created.sphere) };
       } catch (error) {
         if (!persisted) await this.removeCopy(local);
@@ -182,7 +183,7 @@ export default class SphereSyncService {
       } });
       await this.invalidate(service);
       await container.resolve('cacheService').del(`features.${organizationId}.*`);
-      if (service.disabled) container.resolve('eventService').emitPricingActivedMessage(service.name, service.sphere.target.version);
+      if (service.disabled) container.resolve('eventService').emitPricingActivedMessage(service.name, service.sphere.target.version, service.organizationId);
       return this.get(organizationId, name);
     });
   }
@@ -299,7 +300,10 @@ export default class SphereSyncService {
         await this.repository.updateRun({ _id: run._id }, { $set: { status: 'ready', finishedAt: new Date(), ...counts } });
         await this.invalidate(service);
         await this.cleanup(id, assertOwned);
-        container.resolve('eventService').emitPricingActivedMessage(service.name, run.candidate.version);
+        // A poll can reapply the same target, including immediately after resume.
+        if (service.sphere.target?.versionId !== run.candidate.versionId) {
+          container.resolve('eventService').emitPricingActivedMessage(service.name, run.candidate.version, service.organizationId);
+        }
       } catch (error) {
         const message = (error as Error).message;
         await assertOwned();
@@ -434,7 +438,7 @@ export default class SphereSyncService {
       await this.repository.updateService({ _id: id }, { $set: { disabled: true } });
       await this.invalidate(service);
       await container.resolve('cacheService').del(`features.${service.organizationId}.*`);
-      container.resolve('eventService').emitServiceDisabledMessage(service.name);
+      container.resolve('eventService').emitServiceDisabledMessage(service.name, service.organizationId);
       return true;
     }
     for (const contract of await this.contracts(service)) {

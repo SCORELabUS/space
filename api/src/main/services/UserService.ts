@@ -196,7 +196,7 @@ class UserService {
         await this.organizationService.updateUsername(username, userData.username);
       }
     } finally {
-      await container.resolve('eventService').revalidateContractConnections();
+      await container.resolve('eventService').revalidateEventConnections();
     }
 
     return this.sanitizeUserForRequester(updatedUser, creatorData, username);
@@ -213,7 +213,7 @@ class UserService {
       throw new Error('API Key could not be regenerated');
     }
     
-    await container.resolve('eventService').revalidateContractConnections();
+    await container.resolve('eventService').revalidateEventConnections();
     return newApiKey;
   }
 
@@ -245,7 +245,7 @@ class UserService {
     }
 
     const updatedUser = await this.userRepository.changeRole(username, role);
-    await container.resolve('eventService').revalidateContractConnections();
+    await container.resolve('eventService').revalidateEventConnections();
     return this.sanitizeUserForRequester(updatedUser, creatorData, username);
   }
 
@@ -287,7 +287,7 @@ class UserService {
     if (!result) {
       throw new Error('INVALID DATA: User not found');
     }
-    await container.resolve('eventService').revalidateContractConnections();
+    await container.resolve('eventService').revalidateEventConnections();
     return true;
   }
 }

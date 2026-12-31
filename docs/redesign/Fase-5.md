@@ -8,7 +8,7 @@ SPACE ya emite mensajes mediante Socket.IO sobre WebSocket en la ruta de transpo
 
 | Canal | Acceso actual | Mensajes |
 | --- | --- | --- |
-| `/pricings` | Público | `PRICING_CREATED`, `PRICING_ARCHIVED`, `PRICING_ACTIVED` y `SERVICE_DISABLED` |
+| `/pricings` | Autenticado y limitado a la organización | `PRICING_CREATED`, `PRICING_ARCHIVED`, `PRICING_ACTIVED` y `SERVICE_DISABLED` |
 | `/contracts` | Autenticado y limitado a la organización | `CONTRACT_CREATED`, `CONTRACT_NOVATED`, `CONTRACT_DELETED` y `CONTRACT_RENEWED` |
 
 Los mensajes incluyen `eventId`, `occurredAt`, `code` y `details`. Los clientes pueden usar el identificador para deduplicar. El orden de emisión puede diferir del orden de escritura. Una conexión que estuvo cerrada puede haberse perdido cambios. El estado actual se consulta por la API.
