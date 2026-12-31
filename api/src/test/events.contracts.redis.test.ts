@@ -25,8 +25,8 @@ describe('Contract event authorization across API instances', () => {
   let revokedKey: string;
   let otherKey: string;
 
-  const connect = (instance: number, apiKey: string) => new Promise<Socket>((resolve, reject) => {
-    const socket = io(`${addresses[instance]}/contracts`, {
+  const connect = (instance: number, apiKey: string, channel = 'contracts') => new Promise<Socket>((resolve, reject) => {
+    const socket = io(`${addresses[instance]}/${channel}`, {
       path: '/events', transports: ['websocket'], auth: { apiKey }, reconnection: false, forceNew: true,
     });
     sockets.push(socket);
@@ -104,6 +104,27 @@ describe('Contract event authorization across API instances', () => {
     await publisher.close();
     await receiver.close();
     await shutdownApp();
+  });
+
+  it('isolates pricing pairs across instances and rechecks access even after a missed revocation', async () => {
+    const local = collect(await connect(0, allowedKey, 'pricings'));
+    const key = await connect(1, revokedKey, 'pricings');
+    const remote = collect(key);
+    const other = collect(await connect(1, otherKey, 'pricings'));
+    publisher.emitPricingCreatedMessage('svc', '1', organization.id);
+    publisher.emitPricingActivatedMessage('svc', '1', organization.id);
+    publisher.emitServiceDisabledMessage('svc', otherOrganization.id);
+    await expect.poll(() => remote.length).toBe(3);
+    await expect.poll(() => other.length).toBe(1);
+    expect(remote.map(event => event.code)).toEqual(['PRICING_CREATED', 'PRICING_ACTIVATED', 'PRICING_ACTIVED']);
+    expect(remote).toEqual(local);
+    expect(remote[2]).toEqual({ ...remote[1], code: 'PRICING_ACTIVED' });
+    expect(other.map(event => event.code)).toEqual(['SERVICE_DISABLED']);
+    await container.resolve('organizationRepository').removeApiKey(organization.id, revokedKey);
+    publisher.emitPricingArchivedMessage('svc', '1', organization.id);
+    await disconnected(key);
+    expect(remote).toHaveLength(3);
+    await expect.poll(() => local.length).toBe(4);
   });
 
   it('delivers each event once locally and remotely, only within its organization', async () => {

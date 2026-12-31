@@ -139,7 +139,7 @@ describe('Disabled and deleted services in contracts', function () {
       expect(service.disabled).toBe(true);
       expect(Object.keys(service.activePricings ?? {})).toEqual([]);
       expect(Object.keys(service.archivedPricings ?? {})).toContain('1_0');
-      expect(spy).toHaveBeenCalledWith('Vetclinic');
+      expect(spy).toHaveBeenCalledWith('Vetclinic', organization.id);
     });
 
     it('evaluates the other services of the contract and leaves out the features of the disabled one', async function () {

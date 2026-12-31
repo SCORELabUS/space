@@ -463,7 +463,7 @@ describe('SPHERE synchronization API routes', () => {
 
     it('reactivates and queues a paused linked service and accepts repeat requests', async () => {
       await createLinkedService({ service: { disabled: true } });
-      const activated = vi.spyOn(container.resolve('eventService'), 'emitPricingActivedMessage');
+      const activated = vi.spyOn(container.resolve('eventService'), 'emitPricingActivatedMessage');
       const before = await Service.findOne({ name: serviceName, organizationId: organization.id }).lean() as any;
       for (let attempt = 0; attempt < 2; attempt++) {
         const response = await request(app).post(`${baseUrl}/services/${serviceName}/synchronization/resume`).set('x-api-key', allKey);

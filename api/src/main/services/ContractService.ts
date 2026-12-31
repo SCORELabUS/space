@@ -943,6 +943,7 @@ class ContractService {
 
     const result = await this.contractRepository.update(userId, contract, contract.organizationId);
 
+    const occurredAt = new Date();
     if (!result) {
       throw new Error(`Failed to update contract for userId ${userId}`);
     }
@@ -952,6 +953,7 @@ class ContractService {
     await this.cacheService.set(contractCacheKey(result.organizationId, userId), result, 3600, true); // Cache for 1 hour
     await this.cacheService.del(featuresCachePattern(result.organizationId, userId));
 
+    this._events()?.emitContractEvent('CONTRACT_NOVATED', result, { occurredAt });
     return result;
   }
 

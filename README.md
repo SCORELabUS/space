@@ -2,6 +2,19 @@
 
 ![README HEADER](./images/readme-header.png)
 
+## SPACE 2.0.0 event migration
+
+**Breaking change.** Upgrade clients before the server. Socket.IO now authenticates both
+`/pricings` and `/contracts` on the `/events` transport path. Each socket receives only its
+organization's events. Supply `auth: { apiKey }` with an organization key of any scope.
+With a user key, supply `auth: { apiKey, organizationId }` for an organization you can access.
+Missing or invalid credentials cause `connect_error`. Revoking access disconnects the socket.
+
+Every new version, including a SPHERE import, emits `PRICING_CREATED` before activation.
+Refresh on `PRICING_ACTIVATED` only. Its deprecated alias `PRICING_ACTIVED` follows with
+the same `eventId`, timestamp and details. Updated SDKs deliver the pair once.
+See the [release notes](docs/releases/2.0.0.md) for rollout and contract event changes.
+
 ## Table of Contents
 
 1. [Introduction](#introduction)

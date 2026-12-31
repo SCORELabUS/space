@@ -165,7 +165,7 @@ describe('Uploading a pricing version the service has archived', function () {
       const before = (await request(app).get(`${baseUrl}/contracts/${userId}`).set('x-api-key', orgKey)).body;
       const pricingId = String((await service()).activePricings['1_0'].id);
       expect((await disable()).status).toBe(204);
-      const events = vi.spyOn(container.resolve('eventService'), 'emitPricingActivedMessage');
+      const events = vi.spyOn(container.resolve('eventService'), 'emitPricingActivatedMessage');
 
       const response = await upload(vetclinic1());
 
@@ -176,7 +176,7 @@ describe('Uploading a pricing version the service has archived', function () {
       expect(String(enabled.activePricings['1_0'].id)).toBe(pricingId);
       expect(Object.keys(enabled.archivedPricings ?? {})).toEqual(['2_0']);
       expect(await pricingDocs()).toHaveLength(2);
-      expect(events).toHaveBeenCalledWith('Vetclinic', '1.0');
+      expect(events).toHaveBeenCalledWith('Vetclinic', '1.0', organization.id);
 
       const feature = await evaluateFeature(`${B}-vetSelection`);
       expect(feature.status, JSON.stringify(feature.body)).toBe(200);
@@ -211,6 +211,9 @@ describe('Uploading a pricing version the service has archived', function () {
       const text = fs.readFileSync(vetclinicFile('3.0'), 'utf8');
       nock('https://pricings.example.com').persist().get('/vetclinic-3.yaml').reply(200, text);
       const url = 'https://pricings.example.com/vetclinic-3.yaml';
+      const bus = container.resolve('eventService');
+      const created = vi.spyOn(bus, 'emitPricingCreatedMessage');
+      const activated = vi.spyOn(bus, 'emitPricingActivatedMessage');
       expect((await request(app).post(`${baseUrl}/services/Vetclinic/pricings`).set('x-api-key', orgKey).send({ pricing: url })).status).toBe(201);
       await request(app)
         .put(`${baseUrl}/contracts/${userId}`)
@@ -228,6 +231,11 @@ describe('Uploading a pricing version the service has archived', function () {
       expect(response.status, JSON.stringify(response.body)).toBe(201);
       const enabled = await service();
       expect(enabled.disabled).toBe(false);
+      expect(created.mock.calls).toEqual([['Vetclinic', '3.0', organization.id]]);
+      expect(activated.mock.calls).toEqual([
+        ['Vetclinic', '3.0', organization.id], ['Vetclinic', '3.0', organization.id],
+      ]);
+      expect(created.mock.invocationCallOrder[0]).toBeLessThan(activated.mock.invocationCallOrder[0]);
       expect(enabled.activePricings['3_0'].url).toBe(url);
       expect(enabled.activePricings['3_0'].id).toBeUndefined();
       expect(Object.keys(enabled.archivedPricings ?? {}).sort()).toEqual(['1_0']);

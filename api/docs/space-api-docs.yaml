@@ -304,7 +304,7 @@ info:
     `createdAt`, features, usage limits, plans and add-ons; layout, comments and key order do not matter):
     - **Same content**: the archived version is active again, the same stored pricing as before, so contracts on it
       work as they did (for a disabled service: with their subscription and usage levels). A disabled service is
-      enabled with it as its only active version; its other versions stay archived. `PRICING_ACTIVED` is announced.
+      enabled with it as its only active version; its other versions stay archived. `PRICING_ACTIVATED` and its deprecated alias `PRICING_ACTIVED` are announced.
     - **Other content**, or stored content that cannot be read: `409`, and nothing is changed (the stored Pricing2Yaml
       file neither). Upload it as another version.
     Uploading a version that is active is refused with `400`, as before.
@@ -404,12 +404,18 @@ tags:
     description: |
       WebSocket events (Socket.IO, path `/events`, transport `websocket`).
 
-      - Namespace `/pricings` (public): `message` events `{ code: PRICING_CREATED | PRICING_ARCHIVED |
-        PRICING_ACTIVED | SERVICE_DISABLED, eventId, occurredAt, details: { serviceName, pricingVersion? } }`.
-      - Namespace `/contracts` (authenticated): handshake `auth: { apiKey }` or an `x-api-key` header. Organization
+      - Namespace `/pricings` (authenticated since SPACE 2.0, same credentials and revocation as `/contracts`): `message` events `{ code: PRICING_CREATED | PRICING_ARCHIVED |
+        PRICING_ACTIVATED | PRICING_ACTIVED | SERVICE_DISABLED, eventId, occurredAt, details: { serviceName, pricingVersion? } }`.
+        PRICING_CREATED announces every version newly incorporated by SPACE, including the first
+        SPHERE link and later imports, before PRICING_ACTIVATED if it becomes active.
+        Restoring a retained version or resuming a service only announces activation.
+        Every PRICING_ACTIVATED is followed by its deprecated alias PRICING_ACTIVED with identical
+        eventId, occurredAt and details. Handle the pair once. An unchanged poll emits neither.
+        Archiving emits PRICING_ARCHIVED and disabling emits SERVICE_DISABLED.
+      - Authentication for both namespaces: handshake `auth: { apiKey }` or an `x-api-key` header. Organization
         API keys of any scope receive the events of their organization; user API keys must also send
         `auth.organizationId` of an organization they own or belong to (ADMIN users: any organization). Only events
-        of that organization are delivered, as `message` events
+        of that organization are delivered. The `/contracts` namespace sends `message` events
         `{ code: CONTRACT_CREATED | CONTRACT_NOVATED | CONTRACT_DELETED | CONTRACT_RENEWED, eventId, occurredAt,
         details: { userId, organizationId, contractVersion, services } }` (schema `ContractEvent`) (`contractVersion` is `null` for
         `CONTRACT_DELETED`; `services` are the contracted services). Events are emitted after the change is stored,
@@ -430,7 +436,7 @@ tags:
       **Event identity** (capability `contract-event-ids`). Every event of both namespaces also carries, next to
       `code` and `details` (unchanged):
       - `eventId`: a UUIDv7 that identifies the event. Every copy of one event (every connection, on every
-        instance) has the same `eventId`, and two events never share one. Compare it for equality only: it sorts
+        instance) has the same `eventId`, and two distinct logical events never share one. Compare it for equality only: it sorts
         roughly by emission time, which is not the order in which the changes were stored.
       - `occurredAt`: ISO 8601 in UTC with milliseconds (`2026-10-27T10:00:00.123Z`). Emitters that retain the
         write timestamp use the API instance's clock when the write returned. Otherwise it defaults to the time of
@@ -453,8 +459,8 @@ tags:
         stored, and `contractVersion` is an opaque hash, not a counter. For group novations, SPHERE synchronization
         and the contracts a partly rejected guarded group novation wrote, `details` are read again after the
         write, so their `contractVersion` may already be that of a later change.
-      - *Not every change is announced.* Consumption, usage level resets and user contact changes emit nothing
-        (they are not part of `contractVersion`). Renaming a service emits `CONTRACT_NOVATED` for affected
+      - *Not every change is announced.* Consumption and usage level resets emit nothing
+        (they are not part of `contractVersion`). Contact edits emit `CONTRACT_NOVATED` without changing the version hash. Renaming a service emits `CONTRACT_NOVATED` for affected
         contracts. When moving a service also moves a contract to the destination organization, it emits
         `CONTRACT_DELETED` in the source and `CONTRACT_CREATED` in the destination. A contract that stays in the
         source organization with its other services receives `CONTRACT_NOVATED` after removing the moved service.
@@ -5803,7 +5809,7 @@ paths:
     post:
       summary: Send test event (for testing)
       description: |
-        Sends a test `PRICING_ARCHIVED` event to every client of the `/pricings` namespace (used for testing
+        Sends a test `PRICING_ARCHIVED` event only to the selected organization on `/pricings` (used for testing
         purposes). Disabled (`404`) when `ENVIRONMENT=production` unless `ENABLE_TEST_EVENTS=true`.
 
         **Authentication**: Organization API Key with scope ALL | User API Key (ADMIN)
@@ -5812,6 +5818,12 @@ paths:
         - Events
       security:
         - ApiKeyAuth: []
+      parameters:
+        - in: query
+          name: organizationId
+          description: Required for ADMIN user keys. Organization keys always target their own organization.
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -5841,7 +5853,7 @@ paths:
                   message:
                     type: string
         '400':
-          description: serviceName and pricingVersion are required
+          description: Missing serviceName, pricingVersion or the ADMIN organizationId query parameter
         '401':
           description: API key missing
         '403':

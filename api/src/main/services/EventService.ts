@@ -35,16 +35,23 @@ export function eventEnvelope(occurredAt: Date = new Date()): EventEnvelope {
   return { eventId: uuidv7(), occurredAt: at.toISOString() };
 }
 
-/** Socket.IO room of an organization in the `/contracts` namespace. */
+type PricingEvent = EventEnvelope & {
+  code: 'PRICING_CREATED' | 'PRICING_ACTIVATED' | 'PRICING_ARCHIVED' | 'SERVICE_DISABLED';
+  details: { serviceName: string; pricingVersion?: string };
+};
+
+type Channel = '/contracts' | '/pricings';
+
+/** Socket.IO room of an organization in either namespace. */
 const organizationRoom = (organizationId: string) => `organization:${organizationId}`;
 
 /**
- * Organization a `/contracts` connection may listen to. Organization API keys
+ * Organization an event connection may listen to. Organization API keys
  * (any scope) listen to their organization; user API keys must name, in the
  * handshake (`auth.organizationId` or `organizationId` query parameter), an
  * organization they own or are a member of (platform ADMIN users: any).
  */
-async function authorizeContractEvents(handshake: any): Promise<string> {
+async function authorizeEvents(handshake: any): Promise<string> {
   // Loaded lazily: the container registers this service, so a static import would be circular.
   const container = (await import('../config/container')).default;
   const { rejectionOrOutage, InvalidApiKeyError } = await import('../middlewares/AuthMiddleware');
@@ -112,8 +119,11 @@ class EventService {
   private pubClient?: ReturnType<typeof createClient>;
   private subClient?: ReturnType<typeof createClient>;
   // Credentials stay in this process; socket.data and Redis carry no API key.
-  private contractAuthorizers = new WeakMap<Socket, () => Promise<string>>();
-  private contractDelivery: Promise<void> = Promise.resolve();
+  private authorizers = new WeakMap<Socket, () => Promise<string>>();
+  private delivery: Record<Channel, Promise<void>> = {
+    '/contracts': Promise.resolve(),
+    '/pricings': Promise.resolve(),
+  };
 
   /**
    * Inicializa el servicio de eventos con un servidor HTTP.
@@ -141,27 +151,34 @@ class EventService {
       }));
     }
 
-    this.setupEventHandlers();
-    this.setupContractEvents();
+    this.setupNamespace('/contracts');
+    this.setupNamespace('/pricings');
+
+    // Only the receiving instance has the credentials to authorize delivery.
+    const contracts = this.io.of('/contracts');
+    contracts.on('contract-event', (event: ContractEvent) =>
+      this.queueEvent('/contracts', event.details.organizationId, event));
+    this.io.of('/pricings').on('pricing-event', (organizationId: string, event: PricingEvent) =>
+      this.queueEvent('/pricings', organizationId, event));
+    contracts.on('contract-access-changed', () => {
+      void this.revalidateLocalConnections().catch(error => {
+        console.error('Event connections could not be revalidated', (error as Error).message);
+      });
+    });
   }
 
-  /**
-   * `/contracts` namespace: authenticated, and each connection only joins the
-   * room of its organization, so it only receives that organization's events.
-   */
-  private setupContractEvents(): void {
-    if (!this.io) return;
-
+  private setupNamespace(channel: Channel): void {
     const io = this.io;
-    const contracts = io.of('/contracts');
+    if (!io) return;
+    const namespace = io.of(channel);
 
-    contracts.use((socket, next) => {
+    namespace.use((socket, next) => {
       const header = socket.handshake.headers['x-api-key'];
       const proof = Object.freeze({ auth: Object.freeze({
         apiKey: socket.handshake.auth?.apiKey ?? (Array.isArray(header) ? header[0] : header),
         organizationId: socket.handshake.auth?.organizationId ?? socket.handshake.query?.organizationId,
       }) });
-      const authorize = () => authorizeContractEvents(proof);
+      const authorize = () => authorizeEvents(proof);
       authorize()
         .then(organizationId => {
           if (this.io !== io || socket.conn.readyState !== 'open') {
@@ -169,33 +186,25 @@ class EventService {
             return;
           }
           socket.data.organizationId = organizationId;
-          this.contractAuthorizers.set(socket, authorize);
+          this.authorizers.set(socket, authorize);
           next();
         })
         .catch((error: Error) => next(new Error(error.message)));
     });
 
-    contracts.on('connection', socket => {
+    namespace.on('connection', socket => {
       socket.join(organizationRoom(socket.data.organizationId));
-      socket.once('disconnect', () => this.contractAuthorizers.delete(socket));
-    });
-
-    // Inter-server messages never bypass the recipient instance's authorization.
-    contracts.on('contract-event', (event: ContractEvent) => this.queueContractEvent(event));
-    contracts.on('contract-access-changed', () => {
-      void this.revalidateLocalContractConnections().catch(error => {
-        console.error('Contract connections could not be revalidated', (error as Error).message);
-      });
+      socket.once('disconnect', () => this.authorizers.delete(socket));
     });
   }
 
-  private async contractSocketAuthorized(socket: Socket): Promise<boolean> {
-    const authorize = this.contractAuthorizers.get(socket);
+  private async socketAuthorized(socket: Socket): Promise<boolean> {
+    const authorize = this.authorizers.get(socket);
     if (!authorize || !socket.connected || !this.io) return false;
     try {
       const organizationId = await authorize();
       // A concurrent revocation/close may have disconnected it during the read.
-      if (!socket.connected || !this.io || this.contractAuthorizers.get(socket) !== authorize) return false;
+      if (!socket.connected || !this.io || this.authorizers.get(socket) !== authorize) return false;
       if (organizationId === socket.data.organizationId) return true;
     } catch {
       // Lost authority or an unavailable database: do not deliver private data.
@@ -204,14 +213,14 @@ class EventService {
     return false;
   }
 
-  private async revalidateLocalContractConnections(): Promise<void> {
-    const contracts = this.io?.of('/contracts');
-    if (!contracts) return;
-    await Promise.all([...contracts.sockets.values()].map(socket => this.contractSocketAuthorized(socket)));
+  private async revalidateLocalConnections(): Promise<void> {
+    if (!this.io) return;
+    const sockets = [...this.io.of('/contracts').sockets.values(), ...this.io.of('/pricings').sockets.values()];
+    await Promise.all(sockets.map(socket => this.socketAuthorized(socket)));
   }
 
   /** Called after persisted key, membership, ownership or user authority changes. */
-  async revalidateContractConnections(): Promise<void> {
+  async revalidateEventConnections(): Promise<void> {
     if (!this.io) return;
     try {
       if (this.pubClient?.isReady) this.io.of('/contracts').serverSideEmit('contract-access-changed');
@@ -221,26 +230,32 @@ class EventService {
     // A failed control broadcast must still revalidate this instance. Other
     // instances independently recheck permission before their next delivery.
     try {
-      await this.revalidateLocalContractConnections();
+      await this.revalidateLocalConnections();
     } catch (error) {
-      console.error('Contract connections could not be revalidated', (error as Error).message);
+      console.error('Event connections could not be revalidated', (error as Error).message);
     }
   }
 
-  private queueContractEvent(event: ContractEvent): void {
+  private queueEvent(channel: Channel, organizationId: string, event: ContractEvent | PricingEvent): void {
     const io = this.io;
-    this.contractDelivery = this.contractDelivery.then(async () => {
-      if (!io || this.io !== io) return;
-      const sockets = [...io.of('/contracts').sockets.values()]
-        .filter(socket => socket.data.organizationId === event.details.organizationId);
+    if (!io) return;
+    // A connection opened while an earlier delivery waits on the database must not receive old events.
+    const sockets = [...io.of(channel).sockets.values()]
+      .filter(socket => socket.data.organizationId === organizationId);
+    this.delivery[channel] = this.delivery[channel].then(async () => {
+      if (this.io !== io) return;
       await Promise.all(sockets.map(async socket => {
-        if (await this.contractSocketAuthorized(socket) && this.io === io && socket.connected) {
+        if (await this.socketAuthorized(socket) && this.io === io && socket.connected) {
           socket.emit('message', event);
+          // A second spelling of the same activation, including on Redis peers.
+          if (event.code === 'PRICING_ACTIVATED') {
+            socket.emit('message', { ...event, code: 'PRICING_ACTIVED' });
+          }
         }
       }));
     }).catch(error => {
       // One failed notification must not poison the queue or fail a mutation.
-      console.error('Contract event could not be delivered', (error as Error).message);
+      console.error('Event could not be delivered', (error as Error).message);
     });
   }
 
@@ -272,7 +287,7 @@ class EventService {
           services: Object.keys(contractedServices),
         },
       };
-      this.queueContractEvent(event);
+      this.queueEvent('/contracts', event.details.organizationId, event);
       if (this.pubClient?.isReady) this.io.of('/contracts').serverSideEmit('contract-event', event);
     } catch (error) {
       console.error('Contract event could not be emitted', (error as Error).message);
@@ -282,96 +297,42 @@ class EventService {
   async close() {
     const io = this.io;
     this.io = null;
-    this.contractAuthorizers = new WeakMap();
+    this.authorizers = new WeakMap();
     if (io) await new Promise<void>(resolve => io.close(() => resolve()));
     if (this.pubClient?.isOpen) await this.pubClient.quit();
     if (this.subClient?.isOpen) await this.subClient.quit();
   }
 
-  /**
-   * Configura los manejadores de eventos para las conexiones de WebSockets.
-   */
-  private setupEventHandlers(): void {
-    if (!this.io) return;
-
-    // Namespace para eventos relacionados con pricings
-    const pricingsNamespace = this.io.of('/pricings');
-
-    pricingsNamespace.on('connection', (socket) => {
-      console.log(`New client connected to pricing events: ${socket.id}`);
-
-      socket.on('disconnect', () => {
-        console.log(`Client disconnected from pricing events: ${socket.id}`);
-      });
-    });
+  private emitPricingEvent(organizationId: string, code: PricingEvent['code'], serviceName: string, pricingVersion?: string): void {
+    if (!this.io || !organizationId) return;
+    try {
+      const event: PricingEvent = {
+        code,
+        ...eventEnvelope(),
+        details: pricingVersion === undefined ? { serviceName } : { serviceName, pricingVersion },
+      };
+      const id = String(organizationId);
+      this.queueEvent('/pricings', id, event);
+      if (this.pubClient?.isReady) this.io.of('/pricings').serverSideEmit('pricing-event', id, event);
+    } catch (error) {
+      console.error('Pricing event could not be emitted', (error as Error).message);
+    }
   }
 
-  /**
-   * Emits a pricing change event to all connected clients.
-   * @param serviceName - Name of the service to which the pricing belongs
-   * @param pricingVersion - Version of the pricing that has changed
-   */
-  emitPricingCreatedMessage(serviceName: string, pricingVersion: string): void {
-    if (!this.io) {
-      console.error('Websocket server is not initialized');
-      return;
-    }
-
-    this.io.of('/pricings').emit('message', {
-      code: 'PRICING_CREATED',
-      ...eventEnvelope(),
-      details: {
-        serviceName,
-        pricingVersion
-      }
-    });
+  emitPricingCreatedMessage(serviceName: string, pricingVersion: string, organizationId: string): void {
+    this.emitPricingEvent(organizationId, 'PRICING_CREATED', serviceName, pricingVersion);
   }
 
-  emitPricingArchivedMessage(serviceName: string, pricingVersion: string): void {
-    if (!this.io) {
-      console.error('Websocket server is not initialized');
-      return;
-    }
-
-    this.io.of('/pricings').emit('message', {
-      code: 'PRICING_ARCHIVED',
-      ...eventEnvelope(),
-      details: {
-        serviceName,
-        pricingVersion
-      }
-    });
+  emitPricingActivatedMessage(serviceName: string, pricingVersion: string, organizationId: string): void {
+    this.emitPricingEvent(organizationId, 'PRICING_ACTIVATED', serviceName, pricingVersion);
   }
 
-  emitPricingActivedMessage(serviceName: string, pricingVersion: string): void {
-    if (!this.io) {
-      console.error('Websocket server is not initialized');
-      return;
-    }
-
-    this.io.of('/pricings').emit('message', {
-      code: 'PRICING_ACTIVED',
-      ...eventEnvelope(),
-      details: {
-        serviceName,
-        pricingVersion
-      }
-    });
+  emitPricingArchivedMessage(serviceName: string, pricingVersion: string, organizationId: string): void {
+    this.emitPricingEvent(organizationId, 'PRICING_ARCHIVED', serviceName, pricingVersion);
   }
 
-  emitServiceDisabledMessage(serviceName: string): void {
-    if (!this.io) {
-      console.error('Websocket server is not initialized');
-      return;
-    }
-
-    this.io.of('/pricings').emit('message', {
-      code: 'SERVICE_DISABLED',
-      ...eventEnvelope(),
-      details: {
-        serviceName
-      }
-    });
+  emitServiceDisabledMessage(serviceName: string, organizationId: string): void {
+    this.emitPricingEvent(organizationId, 'SERVICE_DISABLED', serviceName);
   }
 }
 

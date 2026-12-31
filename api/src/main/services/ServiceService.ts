@@ -764,7 +764,7 @@ class ServiceService {
     }
 
     // Emit pricing creation event (activation: emitted by _reactivateArchivedVersion)
-    if (!reactivated) this.eventService.emitPricingCreatedMessage(service.name, uploadedPricing.version);
+    if (!reactivated) this.announceManualVersion(service.name, uploadedPricing.version, organizationId);
 
     // Step 4: If everything was ok, remove the uploaded file
 
@@ -826,7 +826,7 @@ class ServiceService {
    *   the archived version is active again, the same pricing document (or
    *   URL) as before, so contracts on it work as they did. A disabled service
    *   is enabled with it as its only active version; its other versions stay
-   *   archived. PRICING_ACTIVED is announced.
+   *   archived. PRICING_ACTIVATED is announced.
    * - other content, or stored content that cannot be read: `CONFLICT:`.
    *
    * @returns the updated service, or null when the version is not archived.
@@ -878,8 +878,13 @@ class ServiceService {
     }
 
     await this.cacheService.del(`service.${organizationId}.${service.name}`);
-    this.eventService.emitPricingActivedMessage(service.name, shown);
+    this.eventService.emitPricingActivatedMessage(service.name, shown, organizationId);
     return updated;
+  }
+
+  private announceManualVersion(name: string, version: string, organizationId: string): void {
+    this.eventService.emitPricingCreatedMessage(name, version, organizationId);
+    this.eventService.emitPricingActivatedMessage(name, version, organizationId);
   }
 
   async _createFromUrl(pricingUrl: string, organizationId: string, serviceName?: string) {
@@ -936,6 +941,7 @@ class ServiceService {
           throw new Error(`Service ${uploadedPricing.saasName} not updated`);
         }
 
+        this.announceManualVersion(updated.name, uploadedPricing.version, organizationId);
         return updated;
       }
 
@@ -953,7 +959,7 @@ class ServiceService {
       const service = await this.serviceRepository.create(serviceData);
 
       // Emit pricing creation event
-      this.eventService.emitPricingCreatedMessage(service.name, uploadedPricing.version);
+      this.announceManualVersion(service.name, uploadedPricing.version, organizationId);
 
       return service;
     } else {
@@ -1002,7 +1008,7 @@ class ServiceService {
       resetEscapeVersionInService(updatedService);
 
       // Emit pricing creation event
-      this.eventService.emitPricingCreatedMessage(service.name, uploadedPricing.version);
+      this.announceManualVersion(service.name, uploadedPricing.version, organizationId);
 
       return updatedService;
     }
@@ -1381,8 +1387,9 @@ class ServiceService {
         organizationId
       );
 
+      if (!updatedService) throw new Error(`Service ${service.name} not updated`);
       // Emitir evento de cambio de pricing (activación)
-      this.eventService.emitPricingActivedMessage(service.name, pricingVersion);
+      this.eventService.emitPricingActivatedMessage(service.name, pricingVersion, organizationId);
       await this.cacheService.set(cacheKey, updatedService, 3600, true);
     } else {
       updatedService = await this.serviceRepository.update(
@@ -1398,8 +1405,9 @@ class ServiceService {
         organizationId
       );
 
+      if (!updatedService) throw new Error(`Service ${service.name} not updated`);
       // Emitir evento de cambio de pricing (archivado)
-      this.eventService.emitPricingArchivedMessage(service.name, pricingVersion);
+      this.eventService.emitPricingArchivedMessage(service.name, pricingVersion, organizationId);
       await this.cacheService.set(cacheKey, updatedService, 3600, true);
 
       if (
@@ -1582,7 +1590,7 @@ class ServiceService {
 
     const result = await this.serviceRepository.disable(service.name, organizationId);
 
-    this.eventService.emitServiceDisabledMessage(service.name);
+    this.eventService.emitServiceDisabledMessage(service.name, organizationId);
     await this.cacheService.del(cacheKey);
     await this.cacheService.del(`service.${organizationId}.${service.name}`);
     // Cached evaluations and pricing tokens of the organization still include
