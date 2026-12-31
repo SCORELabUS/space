@@ -1,3 +1,4 @@
+import { IdentityAvatar } from '@/components/auth/identity-avatar/IdentityAvatar';
 import { Shortcuts } from '@/components/Shortcuts';
 import { useLocation } from 'react-router';
 import Link from '@/components/WorkspaceLink';
@@ -141,9 +142,7 @@ export default function Sidebar({ selectOrganization, close, compact }: Props) {
         className="rail-account cursor-pointer"
       >
         <span className="sr-only">Profile settings for </span>
-        <span aria-hidden className="account-mark">
-          {initials || <FiUser />}
-        </span>
+        <IdentityAvatar className="account-mark" fallback={initials || <FiUser />} />
         <span className="rail-copy min-w-0 flex-1">
           <strong className="block truncate">{name}</strong>
           <small className="block truncate">

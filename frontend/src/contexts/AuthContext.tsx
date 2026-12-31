@@ -1,3 +1,4 @@
+import { AvatarProvider } from '../components/auth/identity-avatar/AvatarProvider';
 import React, { useState, useContext, useEffect, useRef } from 'react';
 import { signInTarget } from '../lib/navigation';
 import axios from '../lib/axios';
@@ -438,7 +439,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         refreshOrganizations,
       }}
     >
-      {children}
+      <AvatarProvider
+        account={usesIdentity && isAuthenticated ? user.username : undefined}
+        endpoint={axios.getUri({ url: '/auth/identity/avatar' })}
+      >
+        {children}
+      </AvatarProvider>
     </AuthContext.Provider>
   );
 };

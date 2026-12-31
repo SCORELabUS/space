@@ -21,9 +21,10 @@ export default class ScoretechIdentityController {
   callback = (req: Request, res: Response) => this.handle(req, res, 'callback');
   logout = (req: Request, res: Response) => this.handle(req, res, 'logout');
   legacy = (req: Request, res: Response) => this.handle(req, res, 'legacy');
+  avatar = (req: Request, res: Response) => this.handle(req, res, 'avatar');
   connection = (req: Request, res: Response) => this.handle(req, res, 'connection');
 
-  private async handle(req: Request, res: Response, action: 'start' | 'callback' | 'logout' | 'legacy' | 'connection') {
+  private async handle(req: Request, res: Response, action: 'avatar' | 'start' | 'callback' | 'logout' | 'legacy' | 'connection') {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Referrer-Policy', 'no-referrer');
     if (authProvider() !== 'scoretech') return res.status(404).json({ error: 'SCORETech sign-in is disabled' });
@@ -37,6 +38,10 @@ export default class ScoretechIdentityController {
     const service = container.resolve('scoretechIdentityService');
     const current = readCookie(req.headers.cookie, SESSION_COOKIE);
     try {
+      if (action === 'avatar') {
+        const result = await service.avatar(current);
+        return result ? res.json(result) : res.status(401).end();
+      }
       if (action === 'connection') {
         const connection = await service.connection(current);
         return connection ? res.json(connection) : res.status(401).json({ error: 'A SPACE browser session is required' });

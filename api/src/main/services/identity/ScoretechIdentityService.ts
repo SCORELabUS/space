@@ -1,3 +1,4 @@
+import { avatarGrant, sharedAvatar, type AvatarGrant } from './avatar';
 import { createHash, randomBytes } from 'node:crypto';
 import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose';
 import container from '../../config/container';
@@ -23,6 +24,7 @@ interface Flow {
 }
 
 interface Session {
+  avatar?: AvatarGrant | null;
   userId: string;
   issuer: string;
   subject: string;
@@ -129,7 +131,7 @@ export class ScoretechIdentityService {
       const error = (response.status === 400 ? await response.json().catch(() => null) : null) as { error?: string } | null;
       throw new IdentityError(error?.error === 'invalid_grant' ? 'invalid' : 'unavailable');
     }
-    const tokens = await response.json() as { id_token?: unknown; refresh_token?: unknown; refresh_expires_in?: unknown };
+    const tokens = await response.json() as { access_token?: unknown; id_token?: unknown; refresh_token?: unknown; refresh_expires_in?: unknown };
     if (typeof tokens.id_token !== 'string' || typeof tokens.refresh_token !== 'string' || !tokens.refresh_token) {
       throw new IdentityError('unavailable');
     }
@@ -156,6 +158,7 @@ export class ScoretechIdentityService {
     const displayName = [payload.scoretech_display_name, payload.name]
       .find((value): value is string => typeof value === 'string' && value.trim().length > 0);
     return {
+      avatar: avatarGrant(payload.scoretech_avatar, tokens.access_token),
       subject: payload.sub,
       email: verifiedEmail,
       identityAlias: verifiedEmail ? scoretechAlias(verifiedEmail) : undefined,
@@ -255,7 +258,7 @@ export class ScoretechIdentityService {
     const id = random();
     const session: Session = {
       subject: verified.subject, refreshToken: verified.refreshToken, verifiedUntil: verified.verifiedUntil,
-      displayName: verified.displayName, identityAlias: verified.identityAlias,
+      avatar: verified.avatar, displayName: verified.displayName, identityAlias: verified.identityAlias,
       issuer, userId: account.id, expiresAt: Date.now() + verified.lifetime * 1000,
     };
     await this.cache.set(this.sessionKey(id), session, verified.lifetime);
@@ -296,6 +299,18 @@ export class ScoretechIdentityService {
 
   async authenticate(id: string, extend?: (maxAge: number) => void) {
     return await this.identityAccount(id, extend) ?? (await this.legacyAccount(id))?.user ?? null;
+  }
+
+  async avatar(id: string) {
+    if (!id) return null;
+    const user = await this.identityAccount(id);
+    if (!user) return null;
+    const session: Session | null = await this.cache.get(this.sessionKey(id));
+    if (!session || session.userId !== user.id) return null;
+    return {
+      account: user.username,
+      avatar: await sharedAvatar(session.avatar, session.issuer, identityConfig().clientId, session.subject),
+    };
   }
 
   private async identityAccount(id: string, extend?: (maxAge: number) => void) {
@@ -345,6 +360,7 @@ export class ScoretechIdentityService {
         expiresAt: Date.now() + verified.lifetime * 1000,
         refreshToken: verified.refreshToken,
         verifiedUntil: verified.verifiedUntil,
+        avatar: verified.avatar,
         displayName: verified.displayName,
         identityAlias: verified.identityAlias ?? previous.identityAlias,
       };

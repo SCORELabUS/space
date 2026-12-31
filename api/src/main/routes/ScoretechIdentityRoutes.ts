@@ -9,5 +9,6 @@ export default function loadScoretechIdentityRoutes(app: Application) {
   app.get(AUTH_PATH + '/connection', controller.connection);
   app.post(AUTH_PATH + '/start', controller.start);
   app.get(AUTH_PATH + '/callback', controller.callback);
+  app.get(AUTH_PATH + '/avatar', controller.avatar);
   app.post(AUTH_PATH + '/logout', controller.logout);
 }
