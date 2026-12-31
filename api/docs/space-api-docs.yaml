@@ -368,7 +368,7 @@ info:
   contact:
     email: agarcia29@us.es
     name: SPACE Support
-  version: 1.12.0
+  version: 2.0.0
   license:
     name: MIT License
     url: https://opensource.org/licenses/MIT
@@ -404,7 +404,7 @@ tags:
     description: |
       WebSocket events (Socket.IO, path `/events`, transport `websocket`).
 
-      - Namespace `/pricings` (authenticated since SPACE 1.12, same credentials and revocation as `/contracts`): `message` events `{ code: PRICING_CREATED | PRICING_ARCHIVED |
+      - Namespace `/pricings` (authenticated since SPACE 2.0, same credentials and revocation as `/contracts`): `message` events `{ code: PRICING_CREATED | PRICING_ARCHIVED |
         PRICING_ACTIVATED | PRICING_ACTIVED | SERVICE_DISABLED, eventId, occurredAt, details: { serviceName, pricingVersion? } }`.
         PRICING_CREATED announces every version newly incorporated by SPACE, including the first
         SPHERE link and later imports, before PRICING_ACTIVATED if it becomes active.
