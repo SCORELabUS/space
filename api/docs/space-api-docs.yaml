@@ -304,7 +304,7 @@ info:
     `createdAt`, features, usage limits, plans and add-ons; layout, comments and key order do not matter):
     - **Same content**: the archived version is active again, the same stored pricing as before, so contracts on it
       work as they did (for a disabled service: with their subscription and usage levels). A disabled service is
-      enabled with it as its only active version; its other versions stay archived. `PRICING_ACTIVED` is announced.
+      enabled with it as its only active version; its other versions stay archived. `PRICING_ACTIVATED` and its deprecated alias `PRICING_ACTIVED` are announced.
     - **Other content**, or stored content that cannot be read: `409`, and nothing is changed (the stored Pricing2Yaml
       file neither). Upload it as another version.
     Uploading a version that is active is refused with `400`, as before.
@@ -368,7 +368,7 @@ info:
   contact:
     email: agarcia29@us.es
     name: SPACE Support
-  version: 2.0.0
+  version: 1.12.0
   license:
     name: MIT License
     url: https://opensource.org/licenses/MIT
@@ -404,11 +404,14 @@ tags:
     description: |
       WebSocket events (Socket.IO, path `/events`, transport `websocket`).
 
-      - Namespace `/pricings` (authenticated since SPACE 2.0, same credentials and revocation as `/contracts`): `message` events `{ code: PRICING_CREATED | PRICING_ARCHIVED |
-        PRICING_ACTIVED | SERVICE_DISABLED, eventId, occurredAt, details: { serviceName, pricingVersion? } }`.
-        Manual additions (file or URL) emit PRICING_CREATED then PRICING_ACTIVED.
-        SPHERE imports and changes of active version, restoring an archived version and re-enabling
-        a service emit PRICING_ACTIVED only. Archiving emits PRICING_ARCHIVED and disabling emits SERVICE_DISABLED.
+      - Namespace `/pricings` (authenticated since SPACE 1.12, same credentials and revocation as `/contracts`): `message` events `{ code: PRICING_CREATED | PRICING_ARCHIVED |
+        PRICING_ACTIVATED | PRICING_ACTIVED | SERVICE_DISABLED, eventId, occurredAt, details: { serviceName, pricingVersion? } }`.
+        PRICING_CREATED announces every version newly incorporated by SPACE, including the first
+        SPHERE link and later imports, before PRICING_ACTIVATED if it becomes active.
+        Restoring a retained version or resuming a service only announces activation.
+        Every PRICING_ACTIVATED is followed by its deprecated alias PRICING_ACTIVED with identical
+        eventId, occurredAt and details. Handle the pair once. An unchanged poll emits neither.
+        Archiving emits PRICING_ARCHIVED and disabling emits SERVICE_DISABLED.
       - Authentication for both namespaces: handshake `auth: { apiKey }` or an `x-api-key` header. Organization
         API keys of any scope receive the events of their organization; user API keys must also send
         `auth.organizationId` of an organization they own or belong to (ADMIN users: any organization). Only events
@@ -433,7 +436,7 @@ tags:
       **Event identity** (capability `contract-event-ids`). Every event of both namespaces also carries, next to
       `code` and `details` (unchanged):
       - `eventId`: a UUIDv7 that identifies the event. Every copy of one event (every connection, on every
-        instance) has the same `eventId`, and two events never share one. Compare it for equality only: it sorts
+        instance) has the same `eventId`, and two distinct logical events never share one. Compare it for equality only: it sorts
         roughly by emission time, which is not the order in which the changes were stored.
       - `occurredAt`: ISO 8601 in UTC with milliseconds (`2026-10-27T10:00:00.123Z`). Emitters that retain the
         write timestamp use the API instance's clock when the write returned. Otherwise it defaults to the time of

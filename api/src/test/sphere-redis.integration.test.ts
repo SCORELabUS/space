@@ -50,8 +50,8 @@ describe('synchronization cache and events with isolated Redis', () => {
       client.once('message', value => { clearTimeout(timeout); resolve(value); });
     });
     publisher.emitServiceDisabledMessage('hidden', 'other');
-    publisher.emitPricingActivedMessage('sphere-redis-test', '2.0', 'org');
-    expect(await message).toMatchObject({ code: 'PRICING_ACTIVED', details: { serviceName: 'sphere-redis-test', pricingVersion: '2.0' } });
+    publisher.emitPricingActivatedMessage('sphere-redis-test', '2.0', 'org');
+    expect(await message).toMatchObject({ code: 'PRICING_ACTIVATED', details: { serviceName: 'sphere-redis-test', pricingVersion: '2.0' } });
   });
   it('disconnects remote pricing listeners after revocation', async () => {
     const received = vi.fn();

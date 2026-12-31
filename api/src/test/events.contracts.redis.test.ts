@@ -112,18 +112,19 @@ describe('Contract event authorization across API instances', () => {
     const remote = collect(key);
     const other = collect(await connect(1, otherKey, 'pricings'));
     publisher.emitPricingCreatedMessage('svc', '1', organization.id);
-    publisher.emitPricingActivedMessage('svc', '1', organization.id);
+    publisher.emitPricingActivatedMessage('svc', '1', organization.id);
     publisher.emitServiceDisabledMessage('svc', otherOrganization.id);
-    await expect.poll(() => remote.length).toBe(2);
+    await expect.poll(() => remote.length).toBe(3);
     await expect.poll(() => other.length).toBe(1);
-    expect(remote.map(event => event.code)).toEqual(['PRICING_CREATED', 'PRICING_ACTIVED']);
+    expect(remote.map(event => event.code)).toEqual(['PRICING_CREATED', 'PRICING_ACTIVATED', 'PRICING_ACTIVED']);
     expect(remote).toEqual(local);
+    expect(remote[2]).toEqual({ ...remote[1], code: 'PRICING_ACTIVED' });
     expect(other.map(event => event.code)).toEqual(['SERVICE_DISABLED']);
     await container.resolve('organizationRepository').removeApiKey(organization.id, revokedKey);
     publisher.emitPricingArchivedMessage('svc', '1', organization.id);
     await disconnected(key);
-    expect(remote).toHaveLength(2);
-    await expect.poll(() => local.length).toBe(3);
+    expect(remote).toHaveLength(3);
+    await expect.poll(() => local.length).toBe(4);
   });
 
   it('delivers each event once locally and remotely, only within its organization', async () => {

@@ -826,7 +826,7 @@ class ServiceService {
    *   the archived version is active again, the same pricing document (or
    *   URL) as before, so contracts on it work as they did. A disabled service
    *   is enabled with it as its only active version; its other versions stay
-   *   archived. PRICING_ACTIVED is announced.
+   *   archived. PRICING_ACTIVATED is announced.
    * - other content, or stored content that cannot be read: `CONFLICT:`.
    *
    * @returns the updated service, or null when the version is not archived.
@@ -878,13 +878,13 @@ class ServiceService {
     }
 
     await this.cacheService.del(`service.${organizationId}.${service.name}`);
-    this.eventService.emitPricingActivedMessage(service.name, shown, organizationId);
+    this.eventService.emitPricingActivatedMessage(service.name, shown, organizationId);
     return updated;
   }
 
   private announceManualVersion(name: string, version: string, organizationId: string): void {
     this.eventService.emitPricingCreatedMessage(name, version, organizationId);
-    this.eventService.emitPricingActivedMessage(name, version, organizationId);
+    this.eventService.emitPricingActivatedMessage(name, version, organizationId);
   }
 
   async _createFromUrl(pricingUrl: string, organizationId: string, serviceName?: string) {
@@ -1389,7 +1389,7 @@ class ServiceService {
 
       if (!updatedService) throw new Error(`Service ${service.name} not updated`);
       // Emitir evento de cambio de pricing (activación)
-      this.eventService.emitPricingActivedMessage(service.name, pricingVersion, organizationId);
+      this.eventService.emitPricingActivatedMessage(service.name, pricingVersion, organizationId);
       await this.cacheService.set(cacheKey, updatedService, 3600, true);
     } else {
       updatedService = await this.serviceRepository.update(

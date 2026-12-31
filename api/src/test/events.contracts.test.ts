@@ -530,7 +530,7 @@ describe('Contract events', function () {
       const user = await pricing(member.apiKey, organization.id);
       const mine = collect(key), memberEvents = collect(user), theirs = collect(await pricing(otherKey));
       const service = container.resolve('eventService');
-      service.emitPricingActivedMessage('mine', '1', organization.id!);
+      service.emitPricingActivatedMessage('mine', '1', organization.id!);
       service.emitServiceDisabledMessage('theirs', otherOrganization.id!);
       await Promise.all([mine, memberEvents, theirs].map(events => waitFor(events, () => true)));
       await container.resolve('organizationService').removeApiKey(organization.id!, evaluationKey, owner);
@@ -540,7 +540,7 @@ describe('Contract events', function () {
       service.emitServiceDisabledMessage('mine', organization.id!);
       service.emitPricingArchivedMessage('theirs', '1', otherOrganization.id!);
       await waitFor(theirs, e => e.code === 'PRICING_ARCHIVED');
-      expect(mine.map(e => e.code)).toEqual(['PRICING_ACTIVED']);
+      expect(mine.map(e => e.code)).toEqual(['PRICING_ACTIVATED', 'PRICING_ACTIVED']);
       expect(memberEvents).toEqual(mine);
       expect(theirs.map(e => e.code)).toEqual(['SERVICE_DISABLED', 'PRICING_ARCHIVED']);
     });

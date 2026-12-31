@@ -109,7 +109,9 @@ export default class SphereSyncService {
             target: version, revision: 1, status: 'ready', lastCheckedAt: new Date(), lastSyncedAt: new Date(), nextCheckAt: this.nextCheck(String(serviceId), config.pollIntervalMinutes ?? 5) } });
         persisted = true;
         await this.invalidate(created).catch(error => console.error('Initial cache invalidation failed', error.message));
-        container.resolve('eventService').emitPricingActivedMessage(name, version.version, organizationId);
+        const events = container.resolve('eventService');
+        events.emitPricingCreatedMessage(name, version.version, organizationId);
+        events.emitPricingActivatedMessage(name, version.version, organizationId);
         return { ...created, sphere: publicSphereSource(created.sphere) };
       } catch (error) {
         if (!persisted) await this.removeCopy(local);
@@ -183,7 +185,7 @@ export default class SphereSyncService {
       } });
       await this.invalidate(service);
       await container.resolve('cacheService').del(`features.${organizationId}.*`);
-      if (service.disabled) container.resolve('eventService').emitPricingActivedMessage(service.name, service.sphere.target.version, service.organizationId);
+      if (service.disabled) container.resolve('eventService').emitPricingActivatedMessage(service.name, service.sphere.target.version, service.organizationId);
       return this.get(organizationId, name);
     });
   }
@@ -269,7 +271,11 @@ export default class SphereSyncService {
           const local = await this.importVersion(service, candidate);
           const prepared = service.sphere.policy.startsWith('all_') ? await this.prepare(service, local) : [];
           await assertOwned();
-          run = (await this.repository.createRun({ serviceId: id, organizationId: service.organizationId,
+          // Remember the pre-write state across recovery. Downloaded but unlinked
+          // snapshots from a failed validation do not count as service versions.
+          const key = escapeVersion(candidate.version);
+          const incorporatedVersion = !service.activePricings?.[key] && !service.archivedPricings?.[key];
+          run = (await this.repository.createRun({ serviceId: id, organizationId: service.organizationId, incorporatedVersion,
             revision: service.sphere.revision, status: 'applying', candidate }));
           await this.repository.updateService({ _id: id, 'sphere.revision': service.sphere.revision }, {
             $set: { 'sphere.status': 'applying', 'sphere.runId': String(run._id), 'sphere.name': manifest.name,
@@ -300,9 +306,12 @@ export default class SphereSyncService {
         await this.repository.updateRun({ _id: run._id }, { $set: { status: 'ready', finishedAt: new Date(), ...counts } });
         await this.invalidate(service);
         await this.cleanup(id, assertOwned);
+        if (run.incorporatedVersion) {
+          container.resolve('eventService').emitPricingCreatedMessage(service.name, run.candidate.version, service.organizationId);
+        }
         // A poll can reapply the same target, including immediately after resume.
         if (service.sphere.target?.versionId !== run.candidate.versionId) {
-          container.resolve('eventService').emitPricingActivedMessage(service.name, run.candidate.version, service.organizationId);
+          container.resolve('eventService').emitPricingActivatedMessage(service.name, run.candidate.version, service.organizationId);
         }
       } catch (error) {
         const message = (error as Error).message;

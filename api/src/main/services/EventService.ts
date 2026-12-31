@@ -36,7 +36,7 @@ export function eventEnvelope(occurredAt: Date = new Date()): EventEnvelope {
 }
 
 type PricingEvent = EventEnvelope & {
-  code: 'PRICING_CREATED' | 'PRICING_ACTIVED' | 'PRICING_ARCHIVED' | 'SERVICE_DISABLED';
+  code: 'PRICING_CREATED' | 'PRICING_ACTIVATED' | 'PRICING_ARCHIVED' | 'SERVICE_DISABLED';
   details: { serviceName: string; pricingVersion?: string };
 };
 
@@ -247,6 +247,10 @@ class EventService {
       await Promise.all(sockets.map(async socket => {
         if (await this.socketAuthorized(socket) && this.io === io && socket.connected) {
           socket.emit('message', event);
+          // A second spelling of the same activation, including on Redis peers.
+          if (event.code === 'PRICING_ACTIVATED') {
+            socket.emit('message', { ...event, code: 'PRICING_ACTIVED' });
+          }
         }
       }));
     }).catch(error => {
@@ -319,8 +323,8 @@ class EventService {
     this.emitPricingEvent(organizationId, 'PRICING_CREATED', serviceName, pricingVersion);
   }
 
-  emitPricingActivedMessage(serviceName: string, pricingVersion: string, organizationId: string): void {
-    this.emitPricingEvent(organizationId, 'PRICING_ACTIVED', serviceName, pricingVersion);
+  emitPricingActivatedMessage(serviceName: string, pricingVersion: string, organizationId: string): void {
+    this.emitPricingEvent(organizationId, 'PRICING_ACTIVATED', serviceName, pricingVersion);
   }
 
   emitPricingArchivedMessage(serviceName: string, pricingVersion: string, organizationId: string): void {

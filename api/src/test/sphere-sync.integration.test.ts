@@ -4,7 +4,7 @@ import mongoose from 'mongoose';
 import nock from 'nock';
 import fs from 'node:fs/promises';
 import { AsyncResource } from 'node:async_hooks';
-const mocks = vi.hoisted(() => ({ cache: { del: vi.fn(async () => {}), get: vi.fn(async () => null), set: vi.fn(async () => {}) }, events: { emitPricingCreatedMessage: vi.fn(), emitPricingActivedMessage: vi.fn(), emitServiceDisabledMessage: vi.fn() } }));
+const mocks = vi.hoisted(() => ({ cache: { del: vi.fn(async () => {}), get: vi.fn(async () => null), set: vi.fn(async () => {}) }, events: { emitPricingCreatedMessage: vi.fn(), emitPricingActivatedMessage: vi.fn(), emitServiceDisabledMessage: vi.fn() } }));
 vi.mock('../main/config/container', async () => {
   const Repository = (await import('../main/repositories/mongoose/SphereSyncRepository')).default;
   return { default: { resolve: (key: string) => key === 'sphereSyncRepository' ? new Repository() : key === 'cacheService' ? mocks.cache : mocks.events } };
@@ -65,12 +65,16 @@ describe('SPHERE synchronization with isolated MongoDB', () => {
     remote([v(one, '1.0', yaml('1.0')), v(two, '2.0', text)], { [two]: text });
     await sync.enqueue('org', 'demo'); await sync.synchronize(String(service._id ?? service.id));
   }
-  it('announces only activation for a SPHERE link and subsequent synchronization', async () => {
+  it('announces creation before activation for each new SPHERE target, never for a repeated poll', async () => {
     const service = await create();
     await update(service);
     await update(service);
-    expect(mocks.events.emitPricingCreatedMessage).not.toHaveBeenCalled();
-    expect(mocks.events.emitPricingActivedMessage.mock.calls).toEqual([
+    expect(mocks.events.emitPricingCreatedMessage.mock.calls).toEqual(mocks.events.emitPricingActivatedMessage.mock.calls);
+    for (const i of [0, 1]) {
+      expect(mocks.events.emitPricingCreatedMessage.mock.invocationCallOrder[i])
+        .toBeLessThan(mocks.events.emitPricingActivatedMessage.mock.invocationCallOrder[i]);
+    }
+    expect(mocks.events.emitPricingActivatedMessage.mock.calls).toEqual([
       [service.name, '1.0', 'org'], [service.name, '2.0', 'org'],
     ]);
   });
@@ -165,9 +169,12 @@ describe('SPHERE synchronization with isolated MongoDB', () => {
     }) as any);
     await update(service);
     spy.mockRestore();
+    expect(mocks.events.emitPricingCreatedMessage).toHaveBeenCalledTimes(1);
     expect((await sync.get('org', 'demo')).configuration.status).toBe('applying');
     await sync.enqueue('org', 'demo'); await sync.synchronize(String(service.id));
     expect((await sync.get('org', 'demo')).configuration.status).toBe('ready');
+    expect(mocks.events.emitPricingCreatedMessage).toHaveBeenCalledTimes(2);
+    expect(mocks.events.emitPricingActivatedMessage).toHaveBeenCalledTimes(2);
     expect((await Contract.findOne({}).lean())?.synchronizationHistory).toHaveLength(1);
     expect(await Pricing.countDocuments()).toBe(1);
   });
@@ -196,6 +203,18 @@ describe('SPHERE synchronization with isolated MongoDB', () => {
     await sync.synchronize(String(service.id));
     expect((await sync.get('org', 'demo')).configuration.target.version).toBe('2.0');
     expect((await Contract.findOne({}).lean() as any).contractedServices.demo).toBe(policy === 'all_pick' ? '2_0' : '1_0');
+  });
+  it('activates a retained SPHERE target again without announcing another creation', async () => {
+    const service = await create('new_last');
+    await contract();
+    await update(service);
+    const versions = [v(one, '1.0', yaml('1.0')), v(two, '2.0', yaml('2.0', 'cheap'))];
+    remote(versions);
+    await sync.configure('org', 'demo', { policy: 'new_pick', permanentUrl: `${origin}/p/${id}`, selectedVersionId: one });
+    remote(versions);
+    await sync.synchronize(String(service.id));
+    expect(mocks.events.emitPricingCreatedMessage).toHaveBeenCalledTimes(2);
+    expect(mocks.events.emitPricingActivatedMessage.mock.calls.map(call => call[1])).toEqual(['1.0', '2.0', '1.0']);
   });
   it('retains a removed/private target and rejects changed content under an imported identity', async () => {
     const service = await create();

@@ -107,7 +107,7 @@ describe('EventService event ids', () => {
     const before = Date.now();
     service.emitPricingCreatedMessage('petclinic', '1.0.0', 'org-1');
     service.emitPricingArchivedMessage('petclinic', '1.0.0', 'org-1');
-    service.emitPricingActivedMessage('petclinic', '1.0.0', 'org-1');
+    service.emitPricingActivatedMessage('petclinic', '1.0.0', 'org-1');
     service.emitServiceDisabledMessage('petclinic', 'org-1');
     const after = Date.now();
 
@@ -115,13 +115,15 @@ describe('EventService event ids', () => {
     expect(emitted.map(e => [e.namespace, e.event, e.payload.code])).toEqual([
       ['/pricings', 'message', 'PRICING_CREATED'],
       ['/pricings', 'message', 'PRICING_ARCHIVED'],
+      ['/pricings', 'message', 'PRICING_ACTIVATED'],
       ['/pricings', 'message', 'PRICING_ACTIVED'],
       ['/pricings', 'message', 'SERVICE_DISABLED'],
     ]);
     for (const { payload } of emitted.slice(0, 3)) {
       expect(payload.details).toEqual({ serviceName: 'petclinic', pricingVersion: '1.0.0' });
     }
-    expect(emitted[3].payload.details).toEqual({ serviceName: 'petclinic' });
+    expect(emitted[3].payload).toEqual({ ...emitted[2].payload, code: 'PRICING_ACTIVED' });
+    expect(emitted[4].payload.details).toEqual({ serviceName: 'petclinic' });
     for (const { payload } of emitted) {
       expect(Object.keys(payload).sort()).toEqual(['code', 'details', 'eventId', 'occurredAt']);
       expectEnvelope(payload, before, after);

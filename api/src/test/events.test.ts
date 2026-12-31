@@ -161,7 +161,7 @@ describe('Events API Test Suite', function () {
 
       // 3. Validación
       const data = await eventPromise;
-      expect(codes).toEqual(['PRICING_CREATED', 'PRICING_ACTIVED']);
+      expect(codes).toEqual(['PRICING_CREATED', 'PRICING_ACTIVATED', 'PRICING_ACTIVED']);
       expect(data.details).toBeDefined();
     });
 

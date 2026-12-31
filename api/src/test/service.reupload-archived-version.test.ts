@@ -165,7 +165,7 @@ describe('Uploading a pricing version the service has archived', function () {
       const before = (await request(app).get(`${baseUrl}/contracts/${userId}`).set('x-api-key', orgKey)).body;
       const pricingId = String((await service()).activePricings['1_0'].id);
       expect((await disable()).status).toBe(204);
-      const events = vi.spyOn(container.resolve('eventService'), 'emitPricingActivedMessage');
+      const events = vi.spyOn(container.resolve('eventService'), 'emitPricingActivatedMessage');
 
       const response = await upload(vetclinic1());
 
@@ -213,7 +213,7 @@ describe('Uploading a pricing version the service has archived', function () {
       const url = 'https://pricings.example.com/vetclinic-3.yaml';
       const bus = container.resolve('eventService');
       const created = vi.spyOn(bus, 'emitPricingCreatedMessage');
-      const activated = vi.spyOn(bus, 'emitPricingActivedMessage');
+      const activated = vi.spyOn(bus, 'emitPricingActivatedMessage');
       expect((await request(app).post(`${baseUrl}/services/Vetclinic/pricings`).set('x-api-key', orgKey).send({ pricing: url })).status).toBe(201);
       await request(app)
         .put(`${baseUrl}/contracts/${userId}`)

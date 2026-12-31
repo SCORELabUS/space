@@ -234,13 +234,19 @@ describe('Event ids', function () {
     await waitFor(pricings, ofService('SERVICE_DISABLED'));
     expect(pricings.map(e => [e.code, e.details.pricingVersion])).toEqual([
       ['PRICING_CREATED', nextVersion],
+      ['PRICING_ACTIVATED', nextVersion],
       ['PRICING_ACTIVED', nextVersion],
       ['PRICING_ARCHIVED', PETCLINIC_BASE_VERSION],
+      ['PRICING_ACTIVATED', PETCLINIC_BASE_VERSION],
       ['PRICING_ACTIVED', PETCLINIC_BASE_VERSION],
       ['SERVICE_DISABLED', undefined],
     ]);
     for (const event of pricings) expectIds(event);
-    const ids = [...contracts, ...pricings].map(e => e.eventId);
+    for (const index of [1, 4]) {
+      expect(pricings[index + 1].eventId).toBe(pricings[index].eventId);
+      expect(pricings[index + 1].occurredAt).toBe(pricings[index].occurredAt);
+    }
+    const ids = [...contracts, ...pricings].filter(e => e.code !== 'PRICING_ACTIVED').map(e => e.eventId);
     expect(new Set(ids).size).toBe(ids.length);
   });
 
